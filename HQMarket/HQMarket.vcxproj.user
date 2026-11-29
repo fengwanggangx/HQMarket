@@ -2,12 +2,12 @@
 <Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <PreLaunchCommand>export LD_LIBRARY_PATH=$(RemoteProjectDir)/libs/debug:$(RemoteProjectDir)/runtime/python/lib:$LD_LIBRARY_PATH</PreLaunchCommand>
-    <RemoteTarget>1830625862;106.55.20.91 (username=root, port=22, authentication=PrivateKey)</RemoteTarget>
+    <RemoteTarget>-1306658994;43.143.34.60 (username=, port=22, authentication=Password)</RemoteTarget>
     <DebuggerFlavor>LinuxDebugger</DebuggerFlavor>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <PreLaunchCommand>export LD_LIBRARY_PATH=$(RemoteProjectDir)/libs/release:$(RemoteProjectDir)/runtime/python/lib:$LD_LIBRARY_PATH</PreLaunchCommand>
-    <RemoteTarget>1830625862;106.55.20.91 (username=root, port=22, authentication=PrivateKey)</RemoteTarget>
+    <RemoteTarget>-1306658994;43.143.34.60 (username=, port=22, authentication=Password)</RemoteTarget>
     <DebuggerFlavor>LinuxDebugger</DebuggerFlavor>
   </PropertyGroup>
 </Project>
