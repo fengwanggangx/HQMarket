@@ -353,25 +353,58 @@ class AkShareProvider:
 
     def industry_sectors(self) -> list[dict]:
         import akshare as ak
-        frame = ak.stock_board_industry_name_em()
-        if frame is None:
-            return []
-        frame = frame.rename(columns={
-            "板块代码": "code", "板块名称": "name", "涨跌幅": "change_percent",
-            "上涨家数": "rising_count", "下跌家数": "falling_count",
-            "领涨股票": "leading_name",
-        })
-        frame["flat_count"] = 0
-        frame["member_count"] = frame.get("rising_count", 0) + frame.get("falling_count", 0)
-        frame["leading_symbol"] = ""
-        columns = ["code", "name", "change_percent", "rising_count", "falling_count",
-                   "flat_count", "member_count", "leading_name", "leading_symbol"]
-        return frame.reindex(columns=columns).fillna(0).to_dict(orient="records")
 
-    def industry_constituents(self, sector_name: str) -> list[dict]:
+        sources = (
+            (ak.stock_board_industry_name_em, {
+                "板块代码": "code", "板块名称": "name", "涨跌幅": "change_percent",
+                "上涨家数": "rising_count", "下跌家数": "falling_count",
+                "领涨股票": "leading_name",
+            }),
+            (lambda: ak.index_realtime_sw(symbol="一级行业"), {
+                "指数代码": "code", "指数名称": "name", "涨跌幅": "change_percent",
+                "日涨跌幅": "change_percent",
+            }),
+        )
+        for fetch, mapping in sources:
+            try:
+                frame = fetch()
+                if frame is None or frame.empty:
+                    continue
+                columns = {key: value for key, value in mapping.items() if key in frame}
+                if "日涨跌幅" in columns:
+                    columns.pop("涨跌幅", None)
+                frame = frame.rename(columns=columns)
+                required = ["code", "name", "change_percent"]
+                if not set(required).issubset(frame.columns):
+                    continue
+                frame = frame.dropna(subset=required).copy()
+                frame = frame[frame["code"].astype(str).str.strip().ne("") &
+                              frame["name"].astype(str).str.strip().ne("")]
+                if frame.empty:
+                    continue
+                frame["code"] = frame["code"].astype(str)
+                for column in ("rising_count", "falling_count", "flat_count"):
+                    if column not in frame:
+                        frame[column] = 0
+                frame["member_count"] = frame["rising_count"] + frame["falling_count"]
+                frame["leading_name"] = frame.get("leading_name", "").fillna("") if "leading_name" in frame else ""
+                frame["leading_symbol"] = ""
+                fields = required + ["rising_count", "falling_count", "flat_count",
+                                     "member_count", "leading_name", "leading_symbol"]
+                return frame[fields].fillna(0).to_dict(orient="records")
+            except Exception as error:
+                print(f"akshare industry source failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return []
+
+    def industry_constituents(self, sector_name: str, sector_code: str) -> list[dict]:
         import akshare as ak
-        frame = ak.stock_board_industry_cons_em(symbol=sector_name)
-        if frame is None:
+
+        if sector_code.isdigit():
+            frame = ak.index_component_sw(symbol=sector_code)
+            mapping = {"证券代码": "symbol", "证券名称": "name"}
+        else:
+            frame = ak.stock_board_industry_cons_em(symbol=sector_name)
+            mapping = {"代码": "symbol", "名称": "name"}
+        if frame is None or frame.empty or not set(mapping).issubset(frame.columns):
             return []
-        frame = frame.rename(columns={"代码": "symbol", "名称": "name"})
-        return frame.reindex(columns=["symbol", "name"]).fillna("").to_dict(orient="records")
+        return frame.rename(columns=mapping)[["symbol", "name"]].dropna().to_dict(orient="records")

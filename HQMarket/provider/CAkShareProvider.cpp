@@ -522,7 +522,7 @@ namespace provider
 		}
 		value.m_sector = *sectorIter;
 		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "industry_constituents", "s", sectorIter->m_name.c_str());
+		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "industry_constituents", "ss", sectorIter->m_name.c_str(), strSectorCode.c_str());
 		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
 		std::string failure;
 		if (bOk)
