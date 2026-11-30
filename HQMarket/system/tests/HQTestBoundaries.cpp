@@ -168,6 +168,10 @@ namespace provider
 	{
 		return true;
 	}
+	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CInstrument>&)
+	{
+	}
+
 	bool CAkShareProvider::RefreshInstruments()
 	{
 		return true;

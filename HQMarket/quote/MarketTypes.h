@@ -15,10 +15,10 @@ namespace market
 	enum class Exchange
 	{
 		unknown = 0, // 未知市场。
-		sse,		 // 上海证券交易所。
-		szse,		 // 深圳证券交易所。
-		bse,		 // 北京证券交易所。
-		hkex,		 // 香港交易所。
+		sse = 1,	 // 上海证券交易所。
+		szse = 2,	 // 深圳证券交易所。
+		bse = 3,	 // 北京证券交易所。
+		hkex = 4,	 // 香港交易所。
 		cffex,		 // 中国金融期货交易所。
 		shfe,		 // 上海期货交易所。
 		dce,		 // 大连商品交易所。
@@ -59,13 +59,13 @@ namespace market
 
 	enum class InstrumentKind
 	{
-		unknown,
-		aShare,
-		index,
-		fund,
-		convertibleBond,
-		hkStock,
-		hkOther
+		unknown = 0,
+		aShare = 1,
+		index = 2,
+		fund = 3,
+		convertibleBond = 4,
+		hkStock = 5,
+		hkOther = 6
 	};
 
 	struct CInstrument
@@ -76,6 +76,10 @@ namespace market
 		std::vector<std::string> m_pinyin_full_aliases;
 		std::vector<std::string> m_pinyin_short_aliases;
 		InstrumentKind m_kind{ InstrumentKind::unknown };
+		std::int64_t m_limit_up{ 0 };
+		std::int64_t m_limit_down{ 0 };
+		bool m_no_price_limit{ false };
+		std::int64_t m_reference_pre_close{ 0 };
 	};
 
 	enum class SectorType

@@ -72,7 +72,6 @@ bool CHQRecorder::Open(const std::filesystem::path& path)
 
 	m_open = Exec("PRAGMA journal_mode=WAL;") &&
 			 Exec("PRAGMA synchronous=NORMAL;") &&
-			 Exec("CREATE TABLE IF NOT EXISTS instrument(symbol TEXT NOT NULL, exchange INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL, PRIMARY KEY(symbol, exchange));") &&
 			 Exec("CREATE TABLE IF NOT EXISTS bar(symbol TEXT NOT NULL, exchange INTEGER NOT NULL, channel INTEGER NOT NULL, begin_time INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, turnover INTEGER NOT NULL, price_scale INTEGER NOT NULL, adjustment TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(symbol, exchange, channel, begin_time, adjustment));") &&
 			 Exec("CREATE TABLE IF NOT EXISTS sync_state(dataset TEXT PRIMARY KEY, cursor TEXT NOT NULL, updated_at INTEGER NOT NULL);");
 
@@ -121,7 +120,7 @@ bool CHQRecorder::IsOpen() const
 	return m_open && (nullptr != m_db);
 }
 
-bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongKong, bool complete)
+bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongKong, bool complete, bool overview)
 {
 	rapidjson::StringBuffer buffer;
 	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
@@ -138,6 +137,12 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 		writer.Int(static_cast<int>(instrument.m_security.m_market));
 		writer.Int(static_cast<int>(instrument.m_kind));
 		writer.String(instrument.m_status.c_str());
+		if (overview)
+		{
+			writer.Int64(instrument.m_limit_up);
+			writer.Int64(instrument.m_limit_down);
+			writer.Bool(instrument.m_no_price_limit);
+		}
 		writer.EndArray();
 	}
 	writer.EndArray();
@@ -154,12 +159,16 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 		{
 			writer.Int64(value);
 		}
+		if (overview)
+		{
+			writer.Bool(quote.m_stale);
+		}
 		writer.EndArray();
 	}
 	writer.EndArray();
 	writer.Bool(snapshot.m_directory_verified);
 	writer.EndArray();
-	std::string key = hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2";
+	std::string key = overview ? "market_overview_cn_v1" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2");
 	if (complete)
 	{
 		key += "_complete";
@@ -170,7 +179,7 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 	return m_open && Exec(sql);
 }
 
-std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool hongKong, bool complete)
+std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool hongKong, bool complete, bool overview)
 {
 	std::string payload;
 	{
@@ -179,7 +188,7 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		{
 			return std::nullopt;
 		}
-		std::string key = hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2";
+		std::string key = overview ? "market_overview_cn_v1" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2");
 		if (complete)
 		{
 			key += "_complete";
@@ -206,22 +215,28 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 	snapshot.m_directory_verified = 7 == data.Size() && data[6].IsTrue();
 	for (const auto& row : data[4].GetArray())
 	{
-		if (!row.IsArray() || (3 != row.Size() && 4 != row.Size()) || !row[0].IsString() || !row[1].IsInt() || !row[2].IsInt() || (4 == row.Size() && !row[3].IsString()))
+		if (!row.IsArray() || (3 != row.Size() && 4 != row.Size() && 7 != row.Size()) || !row[0].IsString() || !row[1].IsInt() || !row[2].IsInt() || (4 <= row.Size() && !row[3].IsString()) || (7 == row.Size() && (!row[4].IsInt64() || !row[5].IsInt64() || !row[6].IsBool())))
 		{
 			return std::nullopt;
 		}
 		market::CInstrument instrument;
 		instrument.m_security = market::CSecurity(row[0].GetString(), static_cast<market::Exchange>(row[1].GetInt()));
 		instrument.m_kind = static_cast<market::InstrumentKind>(row[2].GetInt());
-		if (4 == row.Size())
+		if (4 <= row.Size())
 		{
 			instrument.m_status = row[3].GetString();
+		}
+		if (7 == row.Size())
+		{
+			instrument.m_limit_up = row[4].GetInt64();
+			instrument.m_limit_down = row[5].GetInt64();
+			instrument.m_no_price_limit = row[6].GetBool();
 		}
 		snapshot.m_instruments.emplace_back(std::move(instrument));
 	}
 	for (const auto& row : data[5].GetArray())
 	{
-		if (!row.IsArray() || 13 != row.Size() || !row[0].IsString() || !row[1].IsInt() || !row[2].IsString() || !row[12].IsInt())
+		if (!row.IsArray() || (13 != row.Size() && 14 != row.Size()) || !row[0].IsString() || !row[1].IsInt() || !row[2].IsString() || !row[12].IsInt() || (14 == row.Size() && !row[13].IsBool()))
 		{
 			return std::nullopt;
 		}
@@ -245,6 +260,7 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		quote.m_volume = row[10].GetInt64();
 		quote.m_turnover = row[11].GetInt64();
 		quote.m_price_scale = row[12].GetInt();
+		quote.m_stale = 14 == row.Size() && row[13].GetBool();
 		snapshot.m_quotes.emplace_back(std::move(quote));
 	}
 	return snapshot;

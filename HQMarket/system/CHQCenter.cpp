@@ -385,6 +385,11 @@ std::unique_ptr<net::CHttpResponseData> CHQCenter::OnInstrumentsRequest(const ne
 	return Response(200, m_hq_service->InstrumentsJson(), "application/json; charset=utf-8");
 }
 
+std::unique_ptr<net::CHttpResponseData> CHQCenter::OnMarketOverviewRequest(const net::CHttpRequest&)
+{
+	return Response(200, m_hq_service->MarketOverviewJson(), "application/json; charset=utf-8");
+}
+
 std::unique_ptr<net::CHttpResponseData> CHQCenter::OnMarketSnapshotRequest(const net::CHttpRequest& req)
 {
 	std::uint64_t version = 0;

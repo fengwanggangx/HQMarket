@@ -26,6 +26,27 @@ public:
 
 	using _TyMarketSnapshot = CHQRecorder::CMarketSnapshot;
 
+	struct CMarketOverview
+	{
+		std::uint64_t m_version{ 0 };
+		std::int64_t m_snapshot_time{ 0 };
+		std::size_t m_expected{ 0 };
+		std::size_t m_valid{ 0 };
+		std::size_t m_halted{ 0 };
+		std::size_t m_rising{ 0 };
+		std::size_t m_falling{ 0 };
+		std::size_t m_flat{ 0 };
+		std::size_t m_limit_up{ 0 };
+		std::size_t m_limit_down{ 0 };
+		std::int64_t m_turnover_cents{ 0 };
+		std::array<std::size_t, 13> m_distribution{};
+		bool m_complete{ false };
+		bool m_limits_available{ true };
+	};
+
+	static CMarketOverview BuildMarketOverview(const _TyMarketSnapshot& snapshot);
+	std::optional<CMarketOverview> QueryMarketOverview(std::int64_t now) const;
+
 	~CHQBroker();
 	bool Initialize(const std::filesystem::path& root);
 	void Stop();
@@ -48,7 +69,25 @@ public:
 private:
 	void ConfigureMarketScan(const std::filesystem::path& root);
 
+	struct CSecurityDirectory
+	{
+		std::int64_t m_day{ 0 };
+		std::unordered_map<std::string, std::string> m_versions;
+		std::vector<market::CInstrument> m_instruments;
+		std::vector<market::CSector> m_sectors;
+		std::unordered_map<std::string, std::vector<market::CInstrument>> m_members;
+	};
+
+	void RefreshIndustryPrices();
+	bool RefreshSecurityDirectory(std::int64_t day);
+	market::CSector PriceSector(market::CSector sector) const;
+
+	mutable std::shared_mutex m_directory_mutex;
+	std::unique_ptr<CSecurityDirectory> m_security_directory;
+	std::unordered_map<std::string, market::CSector> m_industry_prices;
+
 	std::jthread m_directory_thread;
+	std::jthread m_industry_thread;
 	provider::CMooTdxProvider m_mootdx;
 	provider::CAkShareProvider m_akshare;
 	CHQCache m_cache;
@@ -57,6 +96,8 @@ private:
 	std::array<std::optional<_TyMarketSnapshot>, 2> m_snapshots;
 	std::array<std::optional<_TyMarketSnapshot>, 2> m_previous_snapshots;
 	std::array<std::optional<_TyMarketSnapshot>, 2> m_complete_snapshots;
+	std::optional<CMarketOverview> m_market_overview;
+	std::optional<CMarketOverview> m_complete_market_overview;
 	std::mutex m_mtx_history;
 	std::mutex m_mtx_historyfetch;
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_historyRefreshes;

@@ -1,0 +1,3 @@
+code,market,name,kind,board,listed_on,delisted_on
+000001,SZSE,示例股票,a_share,main,19910403,
+801010,SSE,示例行业指数,index,,,

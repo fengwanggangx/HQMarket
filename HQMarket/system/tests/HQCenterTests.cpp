@@ -5,6 +5,7 @@
 #include "../../python/CPythonRuntime.h"
 #include "../../database/CDBEngine.h"
 #include "HQTestBoundaries.h"
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -43,9 +44,123 @@ class CHQRoutingTests
 		return std::move(hqtest::State().m_http_response);
 	}
 
+	static void CheckMarketOverview()
+	{
+		CHQRecorder::CMarketSnapshot snapshot;
+		snapshot.m_version = 17;
+		snapshot.m_finished_at = 1700000000000;
+		snapshot.m_directory_verified = true;
+		for (int index = 0; 13 > index; ++index)
+		{
+			market::CInstrument instrument;
+			instrument.m_security = { std::to_string(600001 + index), 7 > index ? market::Exchange::sse : market::Exchange::szse };
+			instrument.m_kind = market::InstrumentKind::aShare;
+			instrument.m_limit_down = 940000;
+			instrument.m_limit_up = 1060000;
+			instrument.m_no_price_limit = 6 == index;
+			snapshot.m_instruments.push_back(instrument);
+
+			market::CQuote quote;
+			quote.m_security = instrument.m_security;
+			quote.m_exchange_time = snapshot.m_finished_at;
+			quote.m_pre_close = 1000000;
+			quote.m_last_price = quote.m_pre_close + (index - 6) * 10000;
+			quote.m_turnover = 100 * (index + 1);
+			snapshot.m_quotes.push_back(quote);
+		}
+		snapshot.m_instruments.push_back(snapshot.m_instruments.front());
+		snapshot.m_quotes.push_back(snapshot.m_quotes.front());
+		market::CInstrument halted;
+		halted.m_security = { "600100", market::Exchange::sse };
+		halted.m_kind = market::InstrumentKind::aShare;
+		halted.m_status = "halted";
+		snapshot.m_instruments.push_back(halted);
+		for (market::InstrumentKind kind : { market::InstrumentKind::index, market::InstrumentKind::fund, market::InstrumentKind::convertibleBond })
+		{
+			market::CInstrument excluded;
+			excluded.m_security = { std::to_string(static_cast<int>(kind)), market::Exchange::sse };
+			excluded.m_kind = kind;
+			snapshot.m_instruments.push_back(excluded);
+		}
+		CHQBroker::CMarketOverview result = CHQBroker::BuildMarketOverview(snapshot);
+		Check(result.m_complete && 14 == result.m_expected && 13 == result.m_valid && 1 == result.m_halted, "overview coverage, de-duplication and suspension");
+		Check(9100 == result.m_turnover_cents && 6 == result.m_rising && 6 == result.m_falling && 1 == result.m_flat, "overview turnover and direction");
+		Check(result.m_limits_available && 1 == result.m_limit_up && 1 == result.m_limit_down, "overview uses supplied limits and handles unrestricted stocks");
+		for (std::size_t count : result.m_distribution)
+		{
+			Check(1 == count, "overview distribution boundaries");
+		}
+		snapshot.m_instruments[1].m_limit_down = 0;
+		result = CHQBroker::BuildMarketOverview(snapshot);
+		Check(result.m_complete && !result.m_limits_available, "missing limit prices leave other complete statistics available");
+		snapshot.m_quotes[1].m_exchange_time -= 24 * 60 * 60 * 1000;
+		result = CHQBroker::BuildMarketOverview(snapshot);
+		Check(!result.m_complete && 12 == result.m_valid, "previous trading day quotes do not fill current coverage");
+	}
+
+	static void CheckOverviewRestoration(const std::filesystem::path& root)
+	{
+		constexpr std::int64_t firstDay = 1700000000000;
+		constexpr std::int64_t dayLength = 86400000;
+		CHQRecorder recorder;
+		Check(recorder.Open(root / "data" / "hqmarket.db"), "open overview persistence fixture");
+		CHQRecorder::CMarketSnapshot snapshot;
+		snapshot.m_version = 100;
+		snapshot.m_finished_at = firstDay;
+		snapshot.m_directory_verified = true;
+		market::CInstrument instrument;
+		instrument.m_security = { "600519", market::Exchange::sse };
+		instrument.m_kind = market::InstrumentKind::aShare;
+		instrument.m_limit_down = 9000;
+		instrument.m_limit_up = 11000;
+		snapshot.m_instruments.push_back(instrument);
+		market::CQuote quote;
+		quote.m_security = instrument.m_security;
+		quote.m_exchange_time = firstDay;
+		quote.m_pre_close = 10000;
+		quote.m_last_price = 11000;
+		snapshot.m_quotes.push_back(quote);
+		Check(recorder.SaveMarketSnapshot(snapshot, false, true, true), "save complete market overview");
+		snapshot.m_version = 101;
+		snapshot.m_finished_at += dayLength;
+		snapshot.m_quotes.front().m_exchange_time += dayLength;
+		snapshot.m_directory_verified = false;
+		Check(recorder.SaveMarketSnapshot(snapshot, false, false, true), "save partial market overview on a new trading day");
+		recorder.Close();
+
+#ifdef _WIN32
+		Check(0 == _putenv_s("HQMARKET_ENABLE_MARKET_SCAN", "1"), "enable market scan in fixture");
+#else
+		Check(0 == setenv("HQMARKET_ENABLE_MARKET_SCAN", "1", 1), "enable market scan in fixture");
+#endif
+		CHQBroker broker;
+		Check(broker.Initialize(root), "initialize broker from stored overview snapshots");
+		std::optional<CHQBroker::CMarketOverview> complete = broker.QueryMarketOverview(firstDay + 3600000);
+		Check(complete.has_value() && complete->m_complete && complete->m_limits_available && 1 == complete->m_limit_up,
+			"after-hours overview restores the same day's complete round and its limits");
+		std::optional<CHQBroker::CMarketOverview> partial = broker.QueryMarketOverview(firstDay + dayLength);
+		Check(partial.has_value() && !partial->m_complete && 101 == partial->m_version,
+			"a current partial round takes priority over a historical complete round");
+		std::optional<CHQBroker::CMarketOverview> historical = broker.QueryMarketOverview(firstDay + 2 * dayLength);
+		Check(historical.has_value() && historical->m_complete && 100 == historical->m_version,
+			"on a new day without a round the overview restores the last complete round");
+		broker.Stop();
+		Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen overview fixture");
+		db::_TyDBPtr sqlite = CDBEngine::InstancePtr()->GetDBPtr(db::em_database::sqlite);
+		Check(0 == sqlite->ExecUpdate("DELETE FROM sync_state WHERE dataset = 'market_overview_cn_v1_complete' OR dataset = 'market_snapshot_cn_v2_complete'"), "remove complete rounds from fixture");
+		recorder.Close();
+		CHQBroker partialBroker;
+		Check(partialBroker.Initialize(root), "restore partial-only overview");
+		historical = partialBroker.QueryMarketOverview(firstDay + 2 * dayLength);
+		Check(historical.has_value() && !historical->m_complete && 101 == historical->m_version,
+			"before market opens a stored partial overview is available without a complete round");
+		partialBroker.Stop();
+	}
+
 public:
 	static void Run()
 	{
+		CheckMarketOverview();
 		hqtest::CBoundaryState& state = hqtest::State();
 		CPythonRuntime runtime;
 		CHQService service(&runtime);
@@ -154,6 +269,12 @@ public:
 		center.OnRequest(Request(1, _TyRequest::MARKET_QUOTE_QUERY, 40));
 		Check(1 == state.m_sent.size() && 40 == state.m_sent.back().second.GetId() && state.m_sent.back().second.GetData().query_response().found(), "query response uses cache and original request id");
 		state.m_sent.clear();
+		CRequest overviewRequest = Request(1, _TyRequest::MARKET_QUOTE_QUERY, 141);
+		overviewRequest.SetExtraData("view", "market_overview");
+		center.OnRequest(overviewRequest);
+		std::unique_ptr<net::CHttpResponseData> overviewResponse = Http(std::bind_front(&CHQCenter::OnMarketOverviewRequest, &center));
+		Check(1 == state.m_sent.size() && 141 == state.m_sent.back().second.GetId() && 200 == overviewResponse->m_status && R"({"status":"preparing"})" == overviewResponse->m_body && overviewResponse->m_body == state.m_sent.back().second.GetExtraData("market_overview"), "HTTP and TCP overview responses match");
+		state.m_sent.clear();
 		request::RequestData snapshotQuery;
 		snapshotQuery.set_type(request::MARKET_QUOTE_QUERY);
 		snapshotQuery.set_id(140);
@@ -247,9 +368,7 @@ public:
 		response = Http(std::bind_front(&CHQCenter::OnInstrumentsRequest, &center));
 		rapidjson::Document instruments;
 		instruments.Parse(response->m_body.c_str());
-		Check(instruments.IsArray() && 1 == instruments.Size() &&
-				  std::string("Sample \"name\" \\ exchange") == instruments[0]["name"].GetString(),
-			"HTTP instruments preserve escaped names");
+		Check(instruments.IsArray() && instruments.Empty(), "unpublished directory stays empty");
 		response = Http(std::bind_front(&CHQCenter::OnHealthRequest, &center));
 		Check(std::string::npos != response->m_body.find("\"status\":\"ok\""), "HTTP health reflects provider state");
 		response = Http(std::bind_front(&CHQCenter::OnMetricsRequest, &center));
@@ -261,6 +380,24 @@ public:
 		service.Stop();
 		center.Stop();
 		Check(nullptr == state.m_quote_handler && nullptr == state.m_depth_handler && center.m_auth_clients.empty(), "stop drains source routes before detaching center");
+		CheckOverviewRestoration(root);
+		const char* mysqlDatabase = std::getenv("HQMARKET_TEST_MYSQL_DATABASE");
+		if (nullptr != mysqlDatabase)
+		{
+			db::CConnectParam config("localhost", 0, "root", "", mysqlDatabase, "utf8mb4");
+			Check(0 == CDBEngine::InstanceRef().Initialize(db::em_database::mysql, config), "connect isolated MySQL fixture");
+			CHQBroker broker;
+			Check(broker.Initialize(root), "load MySQL security publications");
+			std::vector<market::CInstrument> securities = broker.QueryInstruments();
+			Check(2 == securities.size() && "000001" == securities.front().m_security.m_code, "load published security names and codes");
+			std::vector<market::CSector> sectors = broker.QuerySectors(market::SectorType::industry);
+			Check(1 == sectors.size() && "801010" == sectors.front().m_code, "load published Shenwan industry");
+			market::CSectorConstituents members = broker.QuerySectorConstituents(market::SectorType::industry, "801010");
+			Check(1 == members.m_securities.size() && "000001" == members.m_securities.front().m_security.m_code, "load published industry membership");
+			Check(0 == CDBEngine::InstanceRef().Close(db::em_database::mysql) && 2 == broker.QueryInstruments().size(),
+				"retain published instruments after MySQL disconnect");
+			broker.Stop();
+		}
 		CDBEngine::InstanceRef().Close();
 	}
 };

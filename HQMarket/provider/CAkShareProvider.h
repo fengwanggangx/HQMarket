@@ -25,6 +25,7 @@ namespace provider
 		void Stop() override;
 		std::vector<market::CInstrument> QueryInstruments() const;
 		bool RefreshInstruments();
+		void PopulateSecurityAliases(std::vector<market::CInstrument>& instruments);
 		std::vector<market::CSector> QuerySectors(market::SectorType type);
 		market::CSectorConstituents QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode);
 

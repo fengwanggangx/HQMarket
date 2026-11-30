@@ -366,6 +366,14 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 {
 	std::uint64_t requestId = req.GetId();
 	_TyRequest type = req.GetType();
+	if (_TyRequest::MARKET_QUOTE_QUERY == type && "market_overview" == req.GetExtraData("view"))
+	{
+		CRequest response;
+		response.SetType(type);
+		response.SetId(requestId);
+		response.SetExtraData("market_overview", MarketOverviewJson());
+		return SendResponse(id, response);
+	}
 	if (_TyRequest::MARKET_QUOTE_QUERY == type && req.GetData().has_market_snapshot_query())
 	{
 		const wire::MarketSnapshotQuery& query = req.GetData().market_snapshot_query();
@@ -413,7 +421,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		std::vector<market::CInstrument> instruments = m_broker.QueryInstruments();
 		if (instruments.empty())
 		{
-			SendError(id, req, StorageUnavailable, "security list is unavailable");
+			SendError(id, req, StorageUnavailable, "security directory is not ready");
 			return false;
 		}
 		std::uint64_t version = 1469598103934665603ULL;
@@ -457,7 +465,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		wire::SectorList result;
 		result.set_type(wire::SECTOR_TYPE_INDUSTRY);
 		result.set_snapshot_time_ms(sectors.front().m_snapshot_time);
-		result.set_source("akshare");
+		result.set_source("sw");
 		for (const auto& sector : sectors)
 		{
 			FillSector(sector, result.add_sectors());
@@ -477,7 +485,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 			return false;
 		}
 		market::CSectorConstituents constituents = m_broker.QuerySectorConstituents(market::SectorType::industry, strSectorCode);
-		if (constituents.m_securities.empty())
+		if (constituents.m_sector.m_code.empty())
 		{
 			SendError(id, req, StorageUnavailable, "sector constituents are unavailable");
 			return false;
@@ -486,7 +494,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		result.set_type(wire::SECTOR_TYPE_INDUSTRY);
 		FillSector(constituents.m_sector, result.mutable_sector());
 		result.set_snapshot_time_ms(constituents.m_snapshot_time);
-		result.set_source("akshare");
+		result.set_source("sw");
 		for (const auto& instrument : constituents.m_securities)
 		{
 			wire::SecurityInfo* pInfo = result.add_securities();
@@ -655,6 +663,68 @@ std::string CHQService::QuoteJson(const std::string& strInstrument) const
 		<< ",\"turnover\":" << quote->m_turnover << ",\"source\":\"" << quote->m_source
 		<< "\",\"stale\":" << (quote->m_stale ? "true" : "false") << "}";
 	return out.str();
+}
+
+std::string CHQService::MarketOverviewJson() const
+{
+	std::int64_t now = NowMilliseconds();
+	std::optional<CHQBroker::CMarketOverview> overview = m_broker.QueryMarketOverview(now);
+	if (!overview.has_value())
+	{
+		return R"({"status":"preparing"})";
+	}
+	std::int64_t day = market::MarketDateIndex(overview->m_snapshot_time);
+	std::chrono::year_month_day date{ std::chrono::sys_days{ std::chrono::days{ day } } };
+	int tradingDay = static_cast<int>(date.year()) * 10000 + static_cast<int>(static_cast<unsigned>(date.month())) * 100 + static_cast<int>(static_cast<unsigned>(date.day()));
+	rapidjson::StringBuffer buffer;
+	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+	writer.StartObject();
+	writer.Key("status");
+	writer.String(overview->m_complete ? "complete" : "partial");
+	writer.Key("historical");
+	writer.Bool(day != market::MarketDateIndex(now));
+	writer.Key("version");
+	writer.Uint64(overview->m_version);
+	writer.Key("snapshot_time_ms");
+	writer.Int64(overview->m_snapshot_time);
+	writer.Key("trading_day");
+	writer.Int(tradingDay);
+	writer.Key("expected");
+	writer.Uint64(overview->m_expected);
+	writer.Key("valid");
+	writer.Uint64(overview->m_valid);
+	writer.Key("halted");
+	writer.Uint64(overview->m_halted);
+	writer.Key("turnover_cents");
+	writer.Int64(overview->m_turnover_cents);
+	writer.Key("rising");
+	writer.Uint64(overview->m_rising);
+	writer.Key("falling");
+	writer.Uint64(overview->m_falling);
+	writer.Key("flat");
+	writer.Uint64(overview->m_flat);
+	writer.Key("limit_up");
+	if (overview->m_limits_available)
+	{
+		writer.Uint64(overview->m_limit_up);
+		writer.Key("limit_down");
+		writer.Uint64(overview->m_limit_down);
+	}
+	else
+	{
+		writer.Null();
+		writer.Key("limit_down");
+		writer.Null();
+	}
+	writer.Key("distribution");
+	writer.StartArray();
+	for (std::size_t count : overview->m_distribution)
+	{
+		writer.Uint64(count);
+	}
+	writer.EndArray();
+	writer.EndObject();
+	return buffer.GetString();
 }
 
 std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t offset, std::size_t limit, const std::string& board, const std::string& scope, bool allowPartial, _TyMarketSnapshotPage* page) const

@@ -39,6 +39,8 @@ namespace db
 		}
 
 		mysql_options(m_db, MYSQL_SET_CHARSET_NAME, param.m_charset.c_str());
+		bool reconnect = true;
+		mysql_options(m_db, MYSQL_OPT_RECONNECT, &reconnect);
 		if (nullptr == mysql_real_connect(m_db, param.m_host.c_str(), param.m_account.c_str(), param.m_password.c_str(), nullptr, param.m_port, nullptr, 0))
 		{
 			CLogger::Write(Level::Error, "database", "MySQL connection failed: ", mysql_error(m_db));

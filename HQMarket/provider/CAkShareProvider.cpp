@@ -227,7 +227,55 @@ namespace provider
 			SetStatus({ false, failure });
 			return false;
 		}
-		return RefreshInstruments();
+		SetStatus({ true, "ready" });
+		return true;
+	}
+
+	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CInstrument>& instruments)
+	{
+		if (nullptr == m_provider)
+		{
+			return;
+		}
+		PyGILState_STATE gil = PyGILState_Ensure();
+		PyObject* names = PyList_New(0);
+		if (nullptr != names)
+		{
+			for (const auto& instrument : instruments)
+			{
+				PyObject* name = PyUnicode_FromStringAndSize(instrument.m_name.data(), static_cast<Py_ssize_t>(instrument.m_name.size()));
+				bool appended = nullptr != name && 0 == PyList_Append(names, name);
+				Py_XDECREF(name);
+				if (!appended)
+				{
+					break;
+				}
+			}
+			if (static_cast<Py_ssize_t>(instruments.size()) == PyList_Size(names))
+			{
+				PyObject* aliases = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "security_aliases", "O", names);
+				if (nullptr != aliases && 0 != PyList_Check(aliases) && PyList_Size(names) == PyList_Size(aliases))
+				{
+					for (Py_ssize_t index = 0; PyList_Size(aliases) > index; ++index)
+					{
+						PyObject* row = PyList_GetItem(aliases, index);
+						if (0 != PyDict_Check(row))
+						{
+							market::CInstrument& instrument = instruments[static_cast<std::size_t>(index)];
+							instrument.m_pinyin_full_aliases = StringList(row, "pinyin_full_aliases");
+							instrument.m_pinyin_short_aliases = StringList(row, "pinyin_short_aliases");
+						}
+					}
+				}
+				Py_XDECREF(aliases);
+			}
+			Py_DECREF(names);
+		}
+		if (nullptr != PyErr_Occurred())
+		{
+			LogPythonFailure("security name aliases");
+		}
+		PyGILState_Release(gil);
 	}
 
 	bool CAkShareProvider::RefreshInstruments()
@@ -448,7 +496,7 @@ namespace provider
 			return m_sectors;
 		}
 		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "industry_sectors", nullptr);
+		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "industry_sectors", "i", 1);
 		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
 		std::string failure;
 		std::vector<market::CSector> sectors;
@@ -485,7 +533,7 @@ namespace provider
 		}
 		if (!bOk)
 		{
-			failure = LogPythonFailure("Eastmoney stock_board_industry_name_em (17.push2.eastmoney.com)");
+			failure = LogPythonFailure("Shenwan industry index quotes");
 		}
 		Py_XDECREF(result);
 		PyGILState_Release(gil);

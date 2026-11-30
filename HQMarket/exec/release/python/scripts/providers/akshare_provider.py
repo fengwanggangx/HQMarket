@@ -163,6 +163,11 @@ def _sse_fund_directory(fund_type: str) -> list[dict]:
 
 
 class AkShareProvider:
+    def security_aliases(self, names):
+        aliases = [make_pinyin_aliases(name) for name in names]
+        return [{"pinyin_full_aliases": full, "pinyin_short_aliases": short}
+                for full, short in aliases]
+
     def instruments(self) -> list[dict]:
         import akshare as ak
         for fetch in (ak.stock_info_a_code_name, ak.stock_info_sh_name_code,
@@ -351,7 +356,7 @@ class AkShareProvider:
             raise
         return []
 
-    def industry_sectors(self) -> list[dict]:
+    def industry_sectors(self, sw_only: bool = False) -> list[dict]:
         import akshare as ak
 
         sources = (
@@ -365,7 +370,7 @@ class AkShareProvider:
                 "日涨跌幅": "change_percent",
             }),
         )
-        for fetch, mapping in sources:
+        for fetch, mapping in (sources[1:] if sw_only else sources):
             try:
                 frame = fetch()
                 if frame is None or frame.empty:
@@ -374,6 +379,15 @@ class AkShareProvider:
                 if "日涨跌幅" in columns:
                     columns.pop("涨跌幅", None)
                 frame = frame.rename(columns=columns)
+                if ("change_percent" not in frame and
+                        {"最新价", "昨收盘"}.issubset(frame.columns)):
+                    import pandas as pd
+
+                    latest = pd.to_numeric(frame["最新价"], errors="coerce")
+                    previous = pd.to_numeric(frame["昨收盘"], errors="coerce")
+                    latest = latest.where(latest.gt(0) & latest.lt(float("inf")))
+                    previous = previous.where(previous.gt(0) & previous.lt(float("inf")))
+                    frame["change_percent"] = (latest / previous - 1) * 100
                 required = ["code", "name", "change_percent"]
                 if not set(required).issubset(frame.columns):
                     continue

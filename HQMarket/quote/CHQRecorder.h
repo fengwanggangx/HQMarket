@@ -28,8 +28,8 @@ public:
 	bool UpsertBars(const std::vector<market::CBar>& bars);
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime);
 	bool IsOpen() const;
-	bool SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongKong = false, bool complete = false);
-	std::optional<CMarketSnapshot> LoadMarketSnapshot(bool hongKong = false, bool complete = false);
+	bool SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongKong = false, bool complete = false, bool overview = false);
+	std::optional<CMarketSnapshot> LoadMarketSnapshot(bool hongKong = false, bool complete = false, bool overview = false);
 
 private:
 	bool Exec(const std::string& strSQL);
