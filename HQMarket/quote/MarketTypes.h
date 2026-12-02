@@ -95,6 +95,7 @@ namespace market
 		SectorType m_type{ SectorType::unknown };
 		std::string m_code;
 		std::string m_name;
+		std::string m_index_code;
 		std::int64_t m_change_percent{ 0 };
 		int m_percent_scale{ 2 };
 		int m_rising_count{ 0 };

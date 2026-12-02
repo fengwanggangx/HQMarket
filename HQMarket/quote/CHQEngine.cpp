@@ -175,7 +175,7 @@ namespace
 			   "FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" +
 			   today +
 			   " WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")"
-																																   " UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,NULL"
+																   " UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,index_code"
 																																   " FROM industry_dic WHERE scheme='sw' AND level=1"
 																																   " UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
 																																   "CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
@@ -709,6 +709,7 @@ std::unique_ptr<CSecurityCache> CHQEngine::LoadSecurityCache(db::IDataBase& data
 			sector.m_type = market::SectorType::industry;
 			sector.m_code = std::move(code);
 			sector.m_name = std::move(value);
+			sector.m_index_code = db::to_string(row[13]);
 			sector.m_percent_scale = -1;
 			cache->m_sectors.emplace_back(std::move(sector));
 			continue;
@@ -1145,9 +1146,10 @@ void CHQEngine::RefreshIndustryPrices()
 
 market::CSector CHQEngine::PriceSector(market::CSector sector) const
 {
+	const std::string& indexCode = sector.m_index_code.empty() ? sector.m_code : sector.m_index_code;
 	{
 		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
-		const auto mIter = m_industry_prices.find(sector.m_code);
+		const auto mIter = m_industry_prices.find(indexCode);
 		if (m_industry_prices.end() != mIter)
 		{
 			sector.m_change_percent = mIter->second.m_change_percent;
@@ -1156,7 +1158,7 @@ market::CSector CHQEngine::PriceSector(market::CSector sector) const
 			return sector;
 		}
 	}
-	std::optional<market::CQuote> quote = QueryQuote(market::CSecurity{ sector.m_code, market::Exchange::sse });
+	std::optional<market::CQuote> quote = QueryQuote(market::CSecurity{ indexCode, market::Exchange::sse });
 	if (quote.has_value() && !quote->m_stale && 0 < quote->m_last_price && 0 < quote->m_pre_close)
 	{
 		sector.m_change_percent = std::llround(10000.0 * static_cast<double>(quote->m_last_price - quote->m_pre_close) / static_cast<double>(quote->m_pre_close));

@@ -10,10 +10,11 @@ import re
 import time
 
 
-def read_csv(path, fields):
+def read_csv(path, fields, legacy_fields=None):
     with open(path, encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != fields.split():
+        if reader.fieldnames != fields.split() and (
+                legacy_fields is None or reader.fieldnames != legacy_fields.split()):
             raise ValueError(f"{path}: expected columns {fields}")
         rows = []
         for row in reader:
@@ -134,36 +135,56 @@ def industry(cursor, args, key, now):
     scheme = args.scheme
     if not re.fullmatch(r"[a-z0-9_]{1,32}", scheme):
         raise ValueError("invalid industry scheme")
-    raw = read_csv(args.file, "code name level parent_code")
-    definitions = index(((scheme, row["code"], row["name"], int(row["level"]), row["parent_code"] or None)
-                         for row in raw), 2)
+    table = getattr(args, "table", None)
+    before = index(fetch(cursor, "SELECT scheme,code,name,level,parent_code,index_code FROM industry_dic "
+                         "WHERE scheme=%s", (scheme,)), 2)
+    definitions = before
+    if table != "security_industry":
+        raw = read_csv(args.file, "code name level parent_code index_code", "code name level parent_code")
+        records = []
+        for row in raw:
+            code = row["code"]
+            previous = before.get((scheme, code))
+            previous_index_code = previous[3] if previous is not None else None
+            index_code = row.get("index_code", previous_index_code)
+            if scheme == "sw" and index_code:
+                index_code = index_code.removesuffix(".SI")
+            records.append((scheme, code, row["name"], int(row["level"]), row["parent_code"] or None,
+                            index_code or None))
+        definitions = index(records, 2)
+        if before.keys() - definitions.keys():
+            raise ValueError("retain previously published industry definitions for historical references")
     if not definitions:
         raise ValueError("industry directory is empty")
-    for (_, code), (name, level, parent) in definitions.items():
+    index_codes = set()
+    for (_, code), (name, level, parent, index_code) in definitions.items():
         if (not 0 < len(code) <= 32 or not 0 < len(name) <= 128 or not 1 <= level <= 65535
                 or (level == 1 and parent is not None)
                 or (level > 1 and ((scheme, parent) not in definitions
                                   or definitions[(scheme, parent)][1] != level - 1))):
             raise ValueError(f"invalid industry hierarchy: {code}")
-    securities = set(fetch(cursor, "SELECT code,market FROM security WHERE "
-                           "(listed_on IS NULL OR listed_on<=%s) AND (delisted_on IS NULL OR delisted_on>%s)",
-                           (args.date, args.date)))
-    relations = index(((*key(row), scheme, row["industry_code"])
-                       for row in read_csv(args.members, "code market industry_code")), 4)
-    if any(rel[:2] not in securities or (scheme, rel[3]) not in definitions for rel in relations):
-        raise ValueError("industry member references an unknown or inactive security or industry")
-    before = index(fetch(cursor, "SELECT scheme,code,name,level,parent_code FROM industry_dic WHERE scheme=%s",
-                         (scheme,)), 2)
-    if before.keys() - definitions.keys():
-        raise ValueError("retain previously published industry definitions for historical references")
+        if index_code is not None:
+            if not re.fullmatch(r"[A-Z0-9]{1,24}(?:\.[A-Z0-9]{1,7})?", index_code) or index_code in index_codes:
+                raise ValueError(f"invalid or duplicate industry index code: {index_code}")
+            index_codes.add(index_code)
     active = index(fetch(cursor, "SELECT code,market,scheme,industry_code,effective_from "
                          "FROM security_industry WHERE scheme=%s AND effective_from<=%s "
                          "AND (effective_to IS NULL OR effective_to>%s)", (scheme, args.date, args.date)), 4)
+    relations = dict.fromkeys(active, ())
+    if table != "industry_dic":
+        securities = set(fetch(cursor, "SELECT code,market FROM security WHERE "
+                               "(listed_on IS NULL OR listed_on<=%s) AND (delisted_on IS NULL OR delisted_on>%s)",
+                               (args.date, args.date)))
+        members = args.file if table == "security_industry" else args.members
+        relations = index(((*key(row), scheme, row["industry_code"])
+                           for row in read_csv(members, "code market industry_code")), 4)
+        if any(rel[:2] not in securities or (scheme, rel[3]) not in definitions for rel in relations):
+            raise ValueError("industry member references an unknown or inactive security or industry")
     print({"industries": changes(before, definitions), "added_memberships": len(relations.keys() - active.keys()),
            "closed_memberships": len(active.keys() - relations.keys())})
     if now is not None:
         for level in sorted({values[1] for values in definitions.values()}):
-            write_rows(cursor, "industry_dic", "scheme code name level parent_code", before,
+            write_rows(cursor, "industry_dic", "scheme code name level parent_code index_code", before,
                        {key: values for key, values in definitions.items() if values[1] == level}, now)
         for rel in active.keys() - relations.keys():
             start, = active[rel]
@@ -185,13 +206,19 @@ def main():
     parser.add_argument("--date", required=True, type=date)
     parser.add_argument("--scheme")
     parser.add_argument("--members")
+    parser.add_argument("--table", choices=("industry_dic", "security_industry"),
+                        help="import only this table in industry mode; file is that table's CSV")
     parser.add_argument("--dry-run", action="store_true")
     for option in ("host", "port", "user", "database"):
         parser.add_argument(f"--{option}", default=os.environ.get(f"HQMARKET_MYSQL_{option.upper()}"))
     parser.add_argument("--unix-socket", default=os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET"))
     args = parser.parse_args()
-    if not args.user or not args.database or (args.mode == "industry" and not (args.scheme and args.members)):
-        parser.error("user and database are required, and industry also requires --scheme and --members")
+    if not args.user or not args.database:
+        parser.error("user and database are required")
+    if args.table and (args.mode != "industry" or args.members):
+        parser.error("--table requires industry mode and cannot be combined with --members")
+    if args.mode == "industry" and (not args.scheme or not (args.table or args.members)):
+        parser.error("industry requires --scheme and either --members or --table")
     import mysql.connector
 
     conn = mysql.connector.connect(host=args.host or "localhost", port=int(args.port or 3306),

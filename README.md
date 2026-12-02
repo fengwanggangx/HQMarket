@@ -106,4 +106,16 @@ python tools/import_security.py daily security_daily_status.csv --date 20261201 
 python tools/import_security.py industry industry_dic.csv --members security_industry.csv --scheme sw --date 20261201 --dry-run
 ```
 
+行业字典 CSV 支持 `code,name,level,parent_code,index_code`。申万指数代码存储为不带
+`.SI` 的代码，例如 `801010`。导入时会去掉申万代码的 `.SI` 后缀。旧版四列 CSV
+仍可导入，已有指数代码会保留，新行的指数代码为 NULL。
+
+单独导入任一行业表时，位置参数填写该表的 CSV。成分关系 CSV 仍需包含该分类方案在指定日期的完整有效关系。
+
+```bash
+python tools/import_security.py industry industry_dic.csv --table industry_dic --scheme sw --date 20261202 --dry-run
+python tools/import_security.py industry security_industry.csv --table security_industry --scheme sw --date 20261202 --dry-run
+```
+
+
 先发布目录，再发布每日状态和行业。确认预检输出后去掉 `--dry-run` 以提交。日期使用北京时间的 `YYYYMMDD`。价格列填写十进制价格，最多四位小数，导入器转为定点整数。单日状态文件为当日完整输入，缺行视为未知。同一行业体系按生效日发布完整成员集。行业定义需要保留历史代码。HQMarket 每五分钟读取业务表。直接修改已提交的业务数据后，下一次成功刷新即生效。内部 C++ 批量修改接口按字段校验预期旧值，只将实际变化写入 MySQL，提交后更新内存。证券档案、每日状态和行业归属可通过该接口修改，行业字典由导入器维护。

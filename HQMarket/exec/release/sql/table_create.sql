@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS security_daily_status (
 CREATE TABLE IF NOT EXISTS industry_dic (
  scheme VARCHAR(32) COLLATE utf8mb4_bin NOT NULL, code VARCHAR(32) COLLATE utf8mb4_bin NOT NULL,
  name VARCHAR(128) NOT NULL, level SMALLINT UNSIGNED NOT NULL,
+ index_code VARCHAR(32) COLLATE utf8mb4_bin NULL,
  parent_code VARCHAR(32) COLLATE utf8mb4_bin NULL, updated_at BIGINT NOT NULL,
  PRIMARY KEY(scheme, code), FOREIGN KEY(scheme, parent_code) REFERENCES industry_dic(scheme, code),
  CHECK (level > 0)
