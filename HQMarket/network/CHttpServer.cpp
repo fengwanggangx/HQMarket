@@ -409,12 +409,12 @@ namespace net
 
 	std::string CHttpRequest::GetHeader(const std::string& strName) const
 	{
-		return container::vfind(m_headers, utility::lower(strName));
+		return trade::container::vfind(m_headers, utility::lower(strName));
 	}
 
 	std::string CHttpRequest::GetQuery(const std::string& strName) const
 	{
-		return container::vfind(m_queries, strName);
+		return trade::container::vfind(m_queries, strName);
 	}
 
 	CHttpStream::CHttpStream(std::shared_ptr<State> state) : m_state(std::move(state))
