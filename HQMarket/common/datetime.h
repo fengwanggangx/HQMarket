@@ -1,5 +1,6 @@
 #ifndef __DATETIME_H__
 #define __DATETIME_H__
+#include <chrono>
 #include <string>
 
 namespace datetime
@@ -17,6 +18,7 @@ namespace datetime
 	};
 
 	std::string GetSysDateTime(datetime::precision pr);
+	std::string GetDateTime(std::chrono::system_clock::time_point time, datetime::precision pr);
 } // namespace datetime
 
 #endif

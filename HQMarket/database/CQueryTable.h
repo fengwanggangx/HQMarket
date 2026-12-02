@@ -40,7 +40,7 @@ namespace db
 		_TyRows m_rows;
 	};
 
-	inline std::string QueryValueToString(const _TyQueryValue& value)
+	inline std::string to_string(const _TyQueryValue& value)
 	{
 		if (const std::string* pValue = std::get_if<std::string>(&value))
 		{

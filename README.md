@@ -60,9 +60,9 @@ ctest --test-dir build-routing --output-on-failure
 
 ## 全市场扫描试运行
 
-在测试实例的进程环境设置 `HQMARKET_ENABLE_MARKET_SCAN=1` 后启动 HQMarket。服务会批量扫描 MySQL 已发布的证券目录，在 SQLite 保存最近一次发布的轮次。快照返回实际采集起止时间、有效报价数和目录标的数，供调用方判断覆盖情况。
+在 `ini/system.ini` 的 `[System]` 下设置 `allmarket_scan=1` 后启动 HQMarket。配置缺省或值不为 1 时关闭扫描。使用 `hq_sqlite=hqmarket.db` 指定 SQLite 文件。相对路径以执行目录下的 `data/` 为基准，也可配置绝对路径。缺省时使用 `data/hqmarket.db`。服务会批量扫描 MySQL 已发布的证券目录，在 SQLite 保存最近一次发布的轮次。快照返回实际采集起止时间、有效报价数和目录标的数，供调用方判断覆盖情况。
 
-后台每五分钟检查 MySQL 发布版本，并按北京时间切换交易日状态。刷新失败时保留原目录并重试，新目录在扫描轮次边界生效。下列 CSV 清单可用作独立导入时的整理来源。
+后台每五分钟读取 MySQL 业务表并比较实际内容，按北京时间切换交易日状态。刷新失败时保留原目录并重试，新目录在扫描轮次边界生效。下列 CSV 清单可用作独立导入时的整理来源。
 
 深圳 ETF 和 LOF 可使用交易所清单导出的 `ini/szse_etf.csv` 和 `ini/szse_lof.csv`。每个文件用 UTF-8 编码，不含表头，每行依次填写六位证券代码和证券简称。有效文件优先用于对应的深圳基金类别；缺失或校验失败时尝试东方财富目录。部署方负责更新这两个文件。
 
@@ -75,7 +75,7 @@ ctest --test-dir build-routing --output-on-failure
 如转债行情源仍列出已确认退出上市范围的证券，可在 `ini/inactive_convertible_bonds.txt` 中按行填写 `代码.交易所`，并用 `#` 添加证据说明。名单在刷新证券目录时读取，适用于有交易所或发行人证据的退出记录。
 
 - 沪深全市场概况使用 HTTP `GET /v1/market/overview` 或 TCP `MARKET_QUOTE_QUERY` 的 `extra.view=market_overview`。TCP 在 `extra.market_overview` 返回与 HTTP 相同的 JSON。状态为 `complete`、`partial` 或 `preparing`。成交额字段 `turnover_cents` 以人民币分表示，`historical` 标识历史完整快照。
-- 启用 `HQMARKET_ENABLE_MARKET_SCAN=1` 后，从同轮沪深 A 股报价生成概况。经核验的当日境内参考清单可为个股填写 `limits=跌停价,涨停价`（价格乘以 10000 后的整数）或 `no_price_limit`。限价资料不足时，`limit_up` 和 `limit_down` 返回 JSON `null`。
+- 启用 `allmarket_scan=1` 后，从同轮沪深 A 股报价生成概况。经核验的当日境内参考清单可为个股填写 `limits=跌停价,涨停价`（价格乘以 10000 后的整数）或 `no_price_limit`。限价资料不足时，`limit_up` 和 `limit_down` 返回 JSON `null`。
 - HTTP 使用 `GET /v1/market/snapshot`。TCP 使用 `MARKET_QUOTE_QUERY`，请求 `extra.view=market_snapshot`，响应从 `extra.market_snapshot` 读取同结构的 JSON。
 - TCP 客户端也可在 `MARKET_QUOTE_QUERY` 的请求中填入 Protobuf `market_snapshot_query`，并从响应的 `market_snapshot_page` 读取分页和行情。两种 TCP 请求形式使用相同的筛选、分榜和轮次规则。
 - `scope` 可选 `a_share`、`index`、`fund`、`convertible_bond` 或 `hk`。指定 `board=gainers`、`losers` 或 `turnover` 查询榜单，默认榜单范围为 A 股。用 `partial=1` 显式允许部分覆盖榜单。
@@ -106,4 +106,4 @@ python tools/import_security.py daily security_daily_status.csv --date 20261201 
 python tools/import_security.py industry industry_dic.csv --members security_industry.csv --scheme sw --date 20261201 --dry-run
 ```
 
-先发布目录，再发布每日状态和行业。确认预检输出后去掉 `--dry-run` 以提交。日期使用北京时间的 `YYYYMMDD`。价格列填写十进制价格，最多四位小数，导入器转为定点整数。单日状态文件为当日完整输入，缺行视为未知。同一行业体系按生效日发布完整成员集。行业定义需要保留历史代码。HQMarket 每五分钟检查发布版本，首次有效目录发布后启动扫描。
+先发布目录，再发布每日状态和行业。确认预检输出后去掉 `--dry-run` 以提交。日期使用北京时间的 `YYYYMMDD`。价格列填写十进制价格，最多四位小数，导入器转为定点整数。单日状态文件为当日完整输入，缺行视为未知。同一行业体系按生效日发布完整成员集。行业定义需要保留历史代码。HQMarket 每五分钟读取业务表。直接修改已提交的业务数据后，下一次成功刷新即生效。内部 C++ 批量修改接口按字段校验预期旧值，只将实际变化写入 MySQL，提交后更新内存。证券档案、每日状态和行业归属可通过该接口修改，行业字典由导入器维护。

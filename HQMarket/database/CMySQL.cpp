@@ -219,31 +219,44 @@ namespace db
 		{
 			return false;
 		}
-		return 0 == mysql_autocommit(m_db, 0);
+		// Reconnecting during a transaction would silently lose its locks and writes.
+		bool reconnect = false;
+		if (0 != mysql_options(m_db, MYSQL_OPT_RECONNECT, &reconnect))
+		{
+			return false;
+		}
+		if (0 == mysql_query(m_db, "START TRANSACTION"))
+		{
+			return true;
+		}
+		reconnect = true;
+		mysql_options(m_db, MYSQL_OPT_RECONNECT, &reconnect);
+		return false;
 	}
 
 	bool CMySQL::EndTransaction()
 	{
 		std::lock_guard<std::mutex> lock(m_db_mutex);
-		if (!IsValid())
+		if (nullptr == m_db || 0 != mysql_commit(m_db))
 		{
 			return false;
 		}
-		bool bRet = 0 == mysql_commit(m_db);
-		mysql_autocommit(m_db, 1);
-		return bRet;
+		bool reconnect = true;
+		mysql_options(m_db, MYSQL_OPT_RECONNECT, &reconnect);
+		return true;
 	}
 
 	bool CMySQL::RollBackTransaction()
 	{
 		std::lock_guard<std::mutex> lock(m_db_mutex);
-		if (!IsValid())
+		if (nullptr == m_db)
 		{
 			return false;
 		}
-		bool bRet = 0 == mysql_rollback(m_db);
-		mysql_autocommit(m_db, 1);
-		return bRet;
+		bool rolledBack = 0 == mysql_rollback(m_db);
+		bool reconnect = true;
+		mysql_options(m_db, MYSQL_OPT_RECONNECT, &reconnect);
+		return rolledBack;
 	}
 
 } // namespace db

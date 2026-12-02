@@ -17,7 +17,7 @@ public:
 		std::int64_t m_started_at{ 0 };
 		std::int64_t m_finished_at{ 0 };
 		std::vector<market::CQuote> m_quotes;
-		std::vector<market::CInstrument> m_instruments;
+		std::vector<market::CSecurityInfo> m_security_infos;
 		bool m_directory_verified{ false };
 	};
 

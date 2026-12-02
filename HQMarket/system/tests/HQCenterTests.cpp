@@ -52,35 +52,35 @@ class CHQRoutingTests
 		snapshot.m_directory_verified = true;
 		for (int index = 0; 13 > index; ++index)
 		{
-			market::CInstrument instrument;
-			instrument.m_security = { std::to_string(600001 + index), 7 > index ? market::Exchange::sse : market::Exchange::szse };
-			instrument.m_kind = market::InstrumentKind::aShare;
-			instrument.m_limit_down = 940000;
-			instrument.m_limit_up = 1060000;
-			instrument.m_no_price_limit = 6 == index;
-			snapshot.m_instruments.push_back(instrument);
+			market::CSecurityInfo info;
+			info.m_security = { std::to_string(600001 + index), 7 > index ? market::Exchange::sse : market::Exchange::szse };
+			info.m_kind = market::SecurityKind::aShare;
+			info.m_limit_down = 940000;
+			info.m_limit_up = 1060000;
+			info.m_no_price_limit = 6 == index;
+			snapshot.m_security_infos.push_back(info);
 
 			market::CQuote quote;
-			quote.m_security = instrument.m_security;
+			quote.m_security = info.m_security;
 			quote.m_exchange_time = snapshot.m_finished_at;
 			quote.m_pre_close = 1000000;
 			quote.m_last_price = quote.m_pre_close + (index - 6) * 10000;
 			quote.m_turnover = 100 * (index + 1);
 			snapshot.m_quotes.push_back(quote);
 		}
-		snapshot.m_instruments.push_back(snapshot.m_instruments.front());
+		snapshot.m_security_infos.push_back(snapshot.m_security_infos.front());
 		snapshot.m_quotes.push_back(snapshot.m_quotes.front());
-		market::CInstrument halted;
+		market::CSecurityInfo halted;
 		halted.m_security = { "600100", market::Exchange::sse };
-		halted.m_kind = market::InstrumentKind::aShare;
+		halted.m_kind = market::SecurityKind::aShare;
 		halted.m_status = "halted";
-		snapshot.m_instruments.push_back(halted);
-		for (market::InstrumentKind kind : { market::InstrumentKind::index, market::InstrumentKind::fund, market::InstrumentKind::convertibleBond })
+		snapshot.m_security_infos.push_back(halted);
+		for (market::SecurityKind kind : { market::SecurityKind::index, market::SecurityKind::fund, market::SecurityKind::convertibleBond })
 		{
-			market::CInstrument excluded;
+			market::CSecurityInfo excluded;
 			excluded.m_security = { std::to_string(static_cast<int>(kind)), market::Exchange::sse };
 			excluded.m_kind = kind;
-			snapshot.m_instruments.push_back(excluded);
+			snapshot.m_security_infos.push_back(excluded);
 		}
 		CHQEngine::CMarketOverview result = CHQEngine::BuildMarketOverview(snapshot);
 		Check(result.m_complete && 14 == result.m_expected && 13 == result.m_valid && 1 == result.m_halted, "overview coverage, de-duplication and suspension");
@@ -90,7 +90,7 @@ class CHQRoutingTests
 		{
 			Check(1 == count, "overview distribution boundaries");
 		}
-		snapshot.m_instruments[1].m_limit_down = 0;
+		snapshot.m_security_infos[1].m_limit_down = 0;
 		result = CHQEngine::BuildMarketOverview(snapshot);
 		Check(result.m_complete && !result.m_limits_available, "missing limit prices leave other complete statistics available");
 		snapshot.m_quotes[1].m_exchange_time -= 24 * 60 * 60 * 1000;
@@ -103,19 +103,19 @@ class CHQRoutingTests
 		constexpr std::int64_t firstDay = 1700000000000;
 		constexpr std::int64_t dayLength = 86400000;
 		CHQRecorder recorder;
-		Check(recorder.Open(root / "data" / "hqmarket.db"), "open overview persistence fixture");
+		Check(recorder.Open(root / "data" / "test.sqlite"), "open overview persistence fixture");
 		CHQRecorder::CMarketSnapshot snapshot;
 		snapshot.m_version = 100;
 		snapshot.m_finished_at = firstDay;
 		snapshot.m_directory_verified = true;
-		market::CInstrument instrument;
-		instrument.m_security = { "600519", market::Exchange::sse };
-		instrument.m_kind = market::InstrumentKind::aShare;
-		instrument.m_limit_down = 9000;
-		instrument.m_limit_up = 11000;
-		snapshot.m_instruments.push_back(instrument);
+		market::CSecurityInfo info;
+		info.m_security = { "600519", market::Exchange::sse };
+		info.m_kind = market::SecurityKind::aShare;
+		info.m_limit_down = 9000;
+		info.m_limit_up = 11000;
+		snapshot.m_security_infos.push_back(info);
 		market::CQuote quote;
-		quote.m_security = instrument.m_security;
+		quote.m_security = info.m_security;
 		quote.m_exchange_time = firstDay;
 		quote.m_pre_close = 10000;
 		quote.m_last_price = 11000;
@@ -128,13 +128,8 @@ class CHQRoutingTests
 		Check(recorder.SaveMarketSnapshot(snapshot, false, false, true), "save partial market overview on a new trading day");
 		recorder.Close();
 
-#ifdef _WIN32
-		Check(0 == _putenv_s("HQMARKET_ENABLE_MARKET_SCAN", "1"), "enable market scan in fixture");
-#else
-		Check(0 == setenv("HQMARKET_ENABLE_MARKET_SCAN", "1", 1), "enable market scan in fixture");
-#endif
 		CHQEngine engine;
-		Check(engine.Initialize(root), "initialize engine from stored overview snapshots");
+		Check(engine.Initialize(root, root / "data" / "test.sqlite", true), "initialize engine from stored overview snapshots");
 		std::optional<CHQEngine::CMarketOverview> complete = engine.QueryMarketOverview(firstDay + 3600000);
 		Check(complete.has_value() && complete->m_complete && complete->m_limits_available && 1 == complete->m_limit_up,
 			"after-hours overview restores the same day's complete round and its limits");
@@ -145,12 +140,12 @@ class CHQRoutingTests
 		Check(historical.has_value() && historical->m_complete && 100 == historical->m_version,
 			"on a new day without a round the overview restores the last complete round");
 		engine.Stop();
-		Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen overview fixture");
+		Check(recorder.Open(root / "data" / "test.sqlite"), "reopen overview fixture");
 		db::_TyDBPtr sqlite = CDBEngine::InstancePtr()->GetDBPtr(db::em_database::sqlite);
 		Check(0 == sqlite->ExecUpdate("DELETE FROM sync_state WHERE dataset = 'market_overview_cn_v1_complete' OR dataset = 'market_snapshot_cn_v2_complete'"), "remove complete rounds from fixture");
 		recorder.Close();
 		CHQEngine partialEngine;
-		Check(partialEngine.Initialize(root), "restore partial-only overview");
+		Check(partialEngine.Initialize(root, root / "data" / "test.sqlite", true), "restore partial-only overview");
 		historical = partialEngine.QueryMarketOverview(firstDay + 2 * dayLength);
 		Check(historical.has_value() && !historical->m_complete && 101 == historical->m_version,
 			"before market opens a stored partial overview is available without a complete round");
@@ -200,11 +195,11 @@ public:
 			Check(recorder.SaveMarketSnapshot(snapshot, false, true), "persist complete mainland market snapshot");
 			snapshot.m_version = 43;
 			snapshot.m_quotes.front().m_security = { "00700", market::Exchange::hkex };
-			market::CInstrument instrument;
-			instrument.m_security = snapshot.m_quotes.front().m_security;
-			instrument.m_kind = market::InstrumentKind::hkStock;
-			instrument.m_status = "halted";
-			snapshot.m_instruments.push_back(instrument);
+			market::CSecurityInfo info;
+			info.m_security = snapshot.m_quotes.front().m_security;
+			info.m_kind = market::SecurityKind::hkStock;
+			info.m_status = "halted";
+			snapshot.m_security_infos.push_back(info);
 			Check(recorder.SaveMarketSnapshot(snapshot, true), "persist Hong Kong snapshot independently");
 			recorder.Close();
 			Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen migrated bars table");
@@ -215,9 +210,9 @@ public:
 			Check(restored.has_value() && 1 == restored->m_quotes.size() && 18000 == restored->m_quotes.front().m_pre_close,
 				"snapshot restores the reference previous close used by rankings");
 			std::optional<CHQRecorder::CMarketSnapshot> restoredHongKong = recorder.LoadMarketSnapshot(true);
-			Check(restoredHongKong.has_value() && 1 == restoredHongKong->m_instruments.size()
-				&& market::InstrumentKind::hkStock == restoredHongKong->m_instruments.front().m_kind
-				&& "halted" == restoredHongKong->m_instruments.front().m_status, "snapshot restores stock classification and halt status");
+			Check(restoredHongKong.has_value() && 1 == restoredHongKong->m_security_infos.size()
+				&& market::SecurityKind::hkStock == restoredHongKong->m_security_infos.front().m_kind
+				&& "halted" == restoredHongKong->m_security_infos.front().m_status, "snapshot restores stock classification and halt status");
 			Check(restoredHongKong.has_value() && 43 == restoredHongKong->m_version && 1 == restoredHongKong->m_quotes.size() && market::Exchange::hkex == restoredHongKong->m_quotes.front().m_security.m_market,
 				"Hong Kong snapshot restores separately from the mainland snapshot");
 			Check(restored.has_value() && restored->m_directory_verified && 42 == restored->m_version && 1 == restored->m_quotes.size() && quote.m_source == restored->m_quotes.front().m_source && quote.m_last_price == restored->m_quotes.front().m_last_price,
@@ -236,7 +231,7 @@ public:
 			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 1000, 1000);
 			Check(1 == bars.size() && 0 == bars.front().m_turnover, "known zero turnover replaces stored amount");
 		}
-		Check(service.Initialize(root), "service initialization with offline sources and SQLite");
+		Check(service.Initialize(root, root / "data" / "test.sqlite", false), "service initialization with offline sources and SQLite");
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };
 
 		center.OnRequest(Request(1, _TyRequest::MARKET_SUBSCRIBE, 10));
@@ -365,10 +360,10 @@ public:
 		state.m_query["instrument"] = "600000.SSE";
 		response = Http(std::bind_front(&CHQCenter::OnBarsRequest, &center));
 		Check(503 == response->m_status, "HTTP reports an unavailable upstream");
-		response = Http(std::bind_front(&CHQCenter::OnInstrumentsRequest, &center));
-		rapidjson::Document instruments;
-		instruments.Parse(response->m_body.c_str());
-		Check(instruments.IsArray() && instruments.Empty(), "unpublished directory stays empty");
+		response = Http(std::bind_front(&CHQCenter::OnSecurityInfosRequest, &center));
+		rapidjson::Document securityInfos;
+		securityInfos.Parse(response->m_body.c_str());
+		Check(securityInfos.IsArray() && securityInfos.Empty(), "unpublished directory stays empty");
 		response = Http(std::bind_front(&CHQCenter::OnHealthRequest, &center));
 		Check(std::string::npos != response->m_body.find("\"status\":\"ok\""), "HTTP health reflects provider state");
 		response = Http(std::bind_front(&CHQCenter::OnMetricsRequest, &center));
@@ -387,14 +382,28 @@ public:
 			db::CConnectParam config("localhost", 0, "root", "", mysqlDatabase, "utf8mb4");
 			Check(0 == CDBEngine::InstanceRef().Initialize(db::em_database::mysql, config), "connect isolated MySQL fixture");
 			CHQEngine engine;
-			Check(engine.Initialize(root), "load MySQL security publications");
-			std::vector<market::CInstrument> securities = engine.QueryInstruments();
+			Check(engine.Initialize(root, root / "data" / "test.sqlite", false), "load MySQL security publications");
+			std::vector<market::CSecurityInfo> securities = engine.QuerySecurityInfos();
 			Check(2 == securities.size() && "000001" == securities.front().m_security.m_code, "load published security names and codes");
 			std::vector<market::CSector> sectors = engine.QuerySectors(market::SectorType::industry);
 			Check(1 == sectors.size() && "801010" == sectors.front().m_code, "load published Shenwan industry");
 			market::CSectorConstituents members = engine.QuerySectorConstituents(market::SectorType::industry, "801010");
 			Check(1 == members.m_securities.size() && "000001" == members.m_securities.front().m_security.m_code, "load published industry membership");
-			Check(0 == CDBEngine::InstanceRef().Close(db::em_database::mysql) && 2 == engine.QueryInstruments().size(),
+			using _TyWriteResult = CHQEngine::SecurityWriteResult;
+			const std::string& originalName = securities.front().m_name;
+			CHQEngine::CSecurityChange rename;
+			rename.m_key = { { "code", "000001" }, { "market", std::to_string(static_cast<int>(securities.front().m_security.m_market)) } };
+			rename.m_expected = { { "name", originalName } };
+			rename.m_values = { { "name", originalName + "-sync-test" } };
+			Check(_TyWriteResult::conflict == engine.ApplySecurityChanges({ rename, rename }), "roll back entire batch on a stale field");
+			Check(engine.QuerySecurityInfos().front().m_name == originalName, "failed batch leaves directory unchanged");
+			Check(_TyWriteResult::applied == engine.ApplySecurityChanges({ rename }), "apply incremental SQL update after rollback");
+			Check(engine.QuerySecurityInfos().front().m_name == rename.m_values.at("name").value(), "committed write updates the active directory");
+			std::swap(rename.m_expected, rename.m_values);
+			Check(_TyWriteResult::applied == engine.ApplySecurityChanges({ rename }), "restore isolated fixture");
+			rename.m_expected = rename.m_values;
+			Check(_TyWriteResult::unchanged == engine.ApplySecurityChanges({ rename }), "identical values require no update");
+			Check(0 == CDBEngine::InstanceRef().Close(db::em_database::mysql) && 2 == engine.QuerySecurityInfos().size(),
 				"retain published instruments after MySQL disconnect");
 			engine.Stop();
 		}

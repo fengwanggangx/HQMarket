@@ -26,14 +26,18 @@ namespace datetime
 
 	std::string GetSysDateTime(datetime::precision pr)
 	{
+		return GetDateTime(std::chrono::system_clock::now(), pr);
+	}
+
+	std::string GetDateTime(std::chrono::system_clock::time_point time, datetime::precision pr)
+	{
 		std::string_view strFmt = GetDateTimeFmt(pr);
 		if (strFmt.empty())
 		{
 			return "";
 		}
-		std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
-		std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds> nowSeconds =
-			std::chrono::floor<std::chrono::seconds>(now);
-		return std::vformat(strFmt, std::make_format_args(nowSeconds));
+		std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds> localSeconds =
+			std::chrono::floor<std::chrono::seconds>(time + std::chrono::hours{ 8 });
+		return std::vformat(strFmt, std::make_format_args(localSeconds));
 	}
 } // namespace datetime

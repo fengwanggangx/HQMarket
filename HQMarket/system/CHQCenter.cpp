@@ -241,8 +241,8 @@ bool CHQCenter::Login(net::_TyConnectionId id, const CRequest& req, std::string&
 	response.SetId(req.GetId());
 	response.SetType(req.GetType());
 	response.SetErrorInfo(0, "");
-	response.SetExtraData("user_id", db::QueryValueToString(table.m_rows.front().at(0)));
-	response.SetExtraData("user", db::QueryValueToString(table.m_rows.front().at(1)));
+	response.SetExtraData("user_id", db::to_string(table.m_rows.front().at(0)));
+	response.SetExtraData("user", db::to_string(table.m_rows.front().at(1)));
 	strToken = utility::MakeSaltHex();
 	response.SetExtraData("token", strToken);
 	{
@@ -380,9 +380,9 @@ std::unique_ptr<net::CHttpResponseData> CHQCenter::OnMetricsRequest(const net::C
 	return Response(200, m_hq_service->MetricsText(net::CNetPool::InstancePtr()->Count()) + "hqmarket_tcp_send_queue_overflows_total " + std::to_string(net::CNetPool::QueueOverflows()) + "\n", "text/plain; charset=utf-8");
 }
 
-std::unique_ptr<net::CHttpResponseData> CHQCenter::OnInstrumentsRequest(const net::CHttpRequest&)
+std::unique_ptr<net::CHttpResponseData> CHQCenter::OnSecurityInfosRequest(const net::CHttpRequest&)
 {
-	return Response(200, m_hq_service->InstrumentsJson(), "application/json; charset=utf-8");
+	return Response(200, m_hq_service->SecurityInfosJson(), "application/json; charset=utf-8");
 }
 
 std::unique_ptr<net::CHttpResponseData> CHQCenter::OnMarketOverviewRequest(const net::CHttpRequest&)
@@ -419,21 +419,21 @@ std::unique_ptr<net::CHttpResponseData> CHQCenter::OnMarketSnapshotRequest(const
 
 std::unique_ptr<net::CHttpResponseData> CHQCenter::OnQuoteRequest(const net::CHttpRequest& req)
 {
-	std::string instrument = req.GetQuery("instrument");
-	return Response(instrument.empty() ? 400 : 200, instrument.empty() ? "{\"error\":\"instrument is required\"}" : m_hq_service->QuoteJson(instrument), "application/json; charset=utf-8");
+	std::string security = req.GetQuery("instrument");
+	return Response(security.empty() ? 400 : 200, security.empty() ? "{\"error\":\"instrument is required\"}" : m_hq_service->QuoteJson(security), "application/json; charset=utf-8");
 }
 
 std::unique_ptr<net::CHttpResponseData> CHQCenter::OnBarsRequest(const net::CHttpRequest& req)
 {
-	std::string instrument = req.GetQuery("instrument");
-	if (instrument.empty())
+	std::string security = req.GetQuery("instrument");
+	if (security.empty())
 	{
 		return Response(400, "{\"error\":\"instrument is required\"}", "application/json; charset=utf-8");
 	}
 	int status = 200;
 	std::string channel = req.GetQuery("channel");
 	std::optional<std::pair<std::int64_t, std::int64_t>> returnedRange;
-	std::string body = m_hq_service->BarsJson(instrument, channel,
+	std::string body = m_hq_service->BarsJson(security, channel,
 		req.GetQuery("begin_time_ms"), req.GetQuery("end_time_ms"), status, returnedRange);
 	std::unique_ptr<net::CHttpResponseData> response = Response(status, std::move(body), "application/json; charset=utf-8");
 	if (200 == status && "bar_1m" == channel)

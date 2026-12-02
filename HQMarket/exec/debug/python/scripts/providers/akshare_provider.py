@@ -4,7 +4,6 @@ from __future__ import annotations
 import csv
 import re
 import json
-import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -168,7 +167,7 @@ class AkShareProvider:
         return [{"pinyin_full_aliases": full, "pinyin_short_aliases": short}
                 for full, short in aliases]
 
-    def instruments(self) -> list[dict]:
+    def instruments(self, market_scan_enabled: bool = False) -> list[dict]:
         import akshare as ak
         for fetch in (ak.stock_info_a_code_name, ak.stock_info_sh_name_code,
                       ak.stock_info_sz_name_code, ak.stock_info_bj_name_code):
@@ -208,7 +207,7 @@ class AkShareProvider:
                     records.append({"symbol": code, "name": str(row["中文名称"]), "exchange": "HKEX"})
         except Exception as error:
             print(f"akshare stock_hk_spot failed: {type(error).__name__}: {error}", file=sys.stderr)
-        if os.environ.get("HQMARKET_ENABLE_MARKET_SCAN") == "1":
+        if market_scan_enabled:
             try:
                 existing_hk = {item["symbol"] for item in records if item.get("exchange") == "HKEX"}
                 records.extend(item for item in _local_directory(Path("ini") / "hk_supplement.csv", "HKEX", "unknown")

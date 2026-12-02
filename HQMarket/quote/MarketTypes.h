@@ -57,7 +57,7 @@ namespace market
 		std::string String() const;
 	};
 
-	enum class InstrumentKind
+	enum class SecurityKind
 	{
 		unknown = 0,
 		aShare = 1,
@@ -68,14 +68,14 @@ namespace market
 		hkOther = 6
 	};
 
-	struct CInstrument
+	struct CSecurityInfo
 	{
 		CSecurity m_security;
 		std::string m_name;
 		std::string m_status{ "normal" };
 		std::vector<std::string> m_pinyin_full_aliases;
 		std::vector<std::string> m_pinyin_short_aliases;
-		InstrumentKind m_kind{ InstrumentKind::unknown };
+		SecurityKind m_kind{ SecurityKind::unknown };
 		std::int64_t m_limit_up{ 0 };
 		std::int64_t m_limit_down{ 0 };
 		bool m_no_price_limit{ false };
@@ -109,7 +109,7 @@ namespace market
 	struct CSectorConstituents
 	{
 		CSector m_sector;
-		std::vector<CInstrument> m_securities;
+		std::vector<CSecurityInfo> m_securities;
 		std::int64_t m_snapshot_time{ 0 };
 	};
 
@@ -187,7 +187,7 @@ namespace market
 	// CSecurity的哈希计算器，用于unordered_map等哈希容器。
 	struct CSecurityHash
 	{
-		std::size_t operator()(const CSecurity& instrument) const;
+		std::size_t operator()(const CSecurity& security) const;
 	};
 } // namespace market
 #endif

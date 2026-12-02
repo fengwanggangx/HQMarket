@@ -83,7 +83,7 @@ bool CHQRecorder::Open(const std::filesystem::path& path)
 		{
 			if (1 < row.size())
 			{
-				columns.insert(db::QueryValueToString(row[1]));
+				columns.insert(db::to_string(row[1]));
 			}
 		}
 		m_open = m_db->BeginTransaction();
@@ -130,18 +130,18 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 	writer.Int64(snapshot.m_started_at);
 	writer.Int64(snapshot.m_finished_at);
 	writer.StartArray();
-	for (const auto& instrument : snapshot.m_instruments)
+	for (const auto& info : snapshot.m_security_infos)
 	{
 		writer.StartArray();
-		writer.String(instrument.m_security.m_code.c_str());
-		writer.Int(static_cast<int>(instrument.m_security.m_market));
-		writer.Int(static_cast<int>(instrument.m_kind));
-		writer.String(instrument.m_status.c_str());
+		writer.String(info.m_security.m_code.c_str());
+		writer.Int(static_cast<int>(info.m_security.m_market));
+		writer.Int(static_cast<int>(info.m_kind));
+		writer.String(info.m_status.c_str());
 		if (overview)
 		{
-			writer.Int64(instrument.m_limit_up);
-			writer.Int64(instrument.m_limit_down);
-			writer.Bool(instrument.m_no_price_limit);
+			writer.Int64(info.m_limit_up);
+			writer.Int64(info.m_limit_down);
+			writer.Bool(info.m_no_price_limit);
 		}
 		writer.EndArray();
 	}
@@ -198,7 +198,7 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		{
 			return std::nullopt;
 		}
-		payload = db::QueryValueToString(rows.front().front());
+		payload = db::to_string(rows.front().front());
 	}
 	rapidjson::Document data;
 	data.Parse(payload.c_str());
@@ -219,20 +219,20 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		{
 			return std::nullopt;
 		}
-		market::CInstrument instrument;
-		instrument.m_security = market::CSecurity(row[0].GetString(), static_cast<market::Exchange>(row[1].GetInt()));
-		instrument.m_kind = static_cast<market::InstrumentKind>(row[2].GetInt());
+		market::CSecurityInfo info;
+		info.m_security = market::CSecurity(row[0].GetString(), static_cast<market::Exchange>(row[1].GetInt()));
+		info.m_kind = static_cast<market::SecurityKind>(row[2].GetInt());
 		if (4 <= row.Size())
 		{
-			instrument.m_status = row[3].GetString();
+			info.m_status = row[3].GetString();
 		}
 		if (7 == row.Size())
 		{
-			instrument.m_limit_up = row[4].GetInt64();
-			instrument.m_limit_down = row[5].GetInt64();
-			instrument.m_no_price_limit = row[6].GetBool();
+			info.m_limit_up = row[4].GetInt64();
+			info.m_limit_down = row[5].GetInt64();
+			info.m_no_price_limit = row[6].GetBool();
 		}
-		snapshot.m_instruments.emplace_back(std::move(instrument));
+		snapshot.m_security_infos.emplace_back(std::move(info));
 	}
 	for (const auto& row : data[5].GetArray())
 	{
@@ -337,24 +337,24 @@ std::vector<market::CBar> CHQRecorder::QueryBars(const market::CSecurity& securi
 		market::CBar bar;
 		bar.m_security = security;
 		bar.m_channel = channel;
-		if (!utility::to_number(db::QueryValueToString(row[0]), bar.m_begin_time) || !utility::to_number(db::QueryValueToString(row[1]), bar.m_open_price) ||
-			!utility::to_number(db::QueryValueToString(row[2]), bar.m_high_price) || !utility::to_number(db::QueryValueToString(row[3]), bar.m_low_price) ||
-			!utility::to_number(db::QueryValueToString(row[4]), bar.m_close_price) || !utility::to_number(db::QueryValueToString(row[5]), bar.m_volume) ||
-			!utility::to_number(db::QueryValueToString(row[6]), bar.m_turnover) || !utility::to_number(db::QueryValueToString(row[7]), bar.m_price_scale))
+		if (!utility::to_number(db::to_string(row[0]), bar.m_begin_time) || !utility::to_number(db::to_string(row[1]), bar.m_open_price) ||
+			!utility::to_number(db::to_string(row[2]), bar.m_high_price) || !utility::to_number(db::to_string(row[3]), bar.m_low_price) ||
+			!utility::to_number(db::to_string(row[4]), bar.m_close_price) || !utility::to_number(db::to_string(row[5]), bar.m_volume) ||
+			!utility::to_number(db::to_string(row[6]), bar.m_turnover) || !utility::to_number(db::to_string(row[7]), bar.m_price_scale))
 		{
 			continue;
 		}
 		int completed = 0;
-		if (!utility::to_number(db::QueryValueToString(row[10]), bar.m_end_time) ||
-			!utility::to_number(db::QueryValueToString(row[11]), completed) ||
-			!utility::to_number(db::QueryValueToString(row[12]), bar.m_data_version))
+		if (!utility::to_number(db::to_string(row[10]), bar.m_end_time) ||
+			!utility::to_number(db::to_string(row[11]), completed) ||
+			!utility::to_number(db::to_string(row[12]), bar.m_data_version))
 		{
 			continue;
 		}
 		bar.m_completed = 0 != completed;
-		bar.m_basis_version = db::QueryValueToString(row[13]);
-		bar.m_adjustment = db::QueryValueToString(row[8]);
-		bar.m_source = db::QueryValueToString(row[9]);
+		bar.m_basis_version = db::to_string(row[13]);
+		bar.m_adjustment = db::to_string(row[8]);
+		bar.m_source = db::to_string(row[9]);
 		if (result.empty() || result.back().m_begin_time != bar.m_begin_time)
 		{
 			result.emplace_back(std::move(bar));

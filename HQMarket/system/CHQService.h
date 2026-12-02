@@ -28,7 +28,7 @@ public:
 	CHQService& operator=(const CHQService& arg) = delete;
 
 	void Stop();
-	bool Initialize(const std::filesystem::path& root);
+	bool Initialize(const std::filesystem::path& root, const std::filesystem::path& sqlitePath, bool marketScanEnabled);
 	bool OnRequest(const CRequest& req);
 	void HandleClientDisconnected(net::_TyConnectionId id);
 
@@ -41,12 +41,12 @@ public:
 	void SetDepthHandler(_TyDepthHandler&& handler);
 
 	std::string HealthJson() const;
-	std::string InstrumentsJson() const;
+	std::string SecurityInfosJson() const;
 	std::string MetricsText(std::size_t nClients) const;
-	std::string QuoteJson(const std::string& strInstrument) const;
+	std::string QuoteJson(const std::string& strSecurity) const;
 	std::string MarketOverviewJson() const;
 	std::string MarketSnapshotJson(std::uint64_t version, std::size_t offset, std::size_t limit, const std::string& board, const std::string& scope, bool allowPartial, _TyMarketSnapshotPage* page = nullptr) const;
-	std::string BarsJson(const std::string& strInstrument, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange);
+	std::string BarsJson(const std::string& strSecurity, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange);
 
 private:
 	bool HandleQuery(net::_TyConnectionId id, const CRequest& req);

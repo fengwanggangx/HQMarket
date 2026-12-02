@@ -231,7 +231,7 @@ namespace provider
 		return true;
 	}
 
-	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CInstrument>& instruments)
+	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CSecurityInfo>& securityInfos)
 	{
 		if (nullptr == m_provider)
 		{
@@ -241,9 +241,9 @@ namespace provider
 		PyObject* names = PyList_New(0);
 		if (nullptr != names)
 		{
-			for (const auto& instrument : instruments)
+			for (const auto& info : securityInfos)
 			{
-				PyObject* name = PyUnicode_FromStringAndSize(instrument.m_name.data(), static_cast<Py_ssize_t>(instrument.m_name.size()));
+				PyObject* name = PyUnicode_FromStringAndSize(info.m_name.data(), static_cast<Py_ssize_t>(info.m_name.size()));
 				bool appended = nullptr != name && 0 == PyList_Append(names, name);
 				Py_XDECREF(name);
 				if (!appended)
@@ -251,7 +251,7 @@ namespace provider
 					break;
 				}
 			}
-			if (static_cast<Py_ssize_t>(instruments.size()) == PyList_Size(names))
+			if (static_cast<Py_ssize_t>(securityInfos.size()) == PyList_Size(names))
 			{
 				PyObject* aliases = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "security_aliases", "O", names);
 				if (nullptr != aliases && 0 != PyList_Check(aliases) && PyList_Size(names) == PyList_Size(aliases))
@@ -261,9 +261,9 @@ namespace provider
 						PyObject* row = PyList_GetItem(aliases, index);
 						if (0 != PyDict_Check(row))
 						{
-							market::CInstrument& instrument = instruments[static_cast<std::size_t>(index)];
-							instrument.m_pinyin_full_aliases = StringList(row, "pinyin_full_aliases");
-							instrument.m_pinyin_short_aliases = StringList(row, "pinyin_short_aliases");
+							market::CSecurityInfo& info = securityInfos[static_cast<std::size_t>(index)];
+							info.m_pinyin_full_aliases = StringList(row, "pinyin_full_aliases");
+							info.m_pinyin_short_aliases = StringList(row, "pinyin_short_aliases");
 						}
 					}
 				}
@@ -278,15 +278,15 @@ namespace provider
 		PyGILState_Release(gil);
 	}
 
-	bool CAkShareProvider::RefreshInstruments()
+	bool CAkShareProvider::RefreshSecurityInfos(bool marketScanEnabled)
 	{
 		if (nullptr == m_provider)
 		{
 			return false;
 		}
 		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* values = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "instruments", nullptr);
-		std::vector<market::CInstrument> instruments;
+		PyObject* values = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "instruments", "i", static_cast<int>(marketScanEnabled));
+		std::vector<market::CSecurityInfo> securityInfos;
 		std::string failure;
 		if ((nullptr != values) && (0 != PyList_Check(values)))
 		{
@@ -304,75 +304,75 @@ namespace provider
 				{
 					continue;
 				}
-				market::CInstrument instrument;
-				instrument.m_security.m_code = symbol;
+				market::CSecurityInfo info;
+				info.m_security.m_code = symbol;
 				if (nullptr != nameValue)
 				{
 					const char* pName = PyUnicode_AsUTF8(nameValue);
 					if (nullptr != pName)
 					{
-						instrument.m_name = pName;
+						info.m_name = pName;
 					}
 				}
-				instrument.m_pinyin_full_aliases = StringList(row, "pinyin_full_aliases");
-				instrument.m_pinyin_short_aliases = StringList(row, "pinyin_short_aliases");
+				info.m_pinyin_full_aliases = StringList(row, "pinyin_full_aliases");
+				info.m_pinyin_short_aliases = StringList(row, "pinyin_short_aliases");
 				std::string strExchange = String(row, "exchange");
 				std::string kind = String(row, "kind");
 				if ("a_share" == kind)
 				{
-					instrument.m_kind = market::InstrumentKind::aShare;
+					info.m_kind = market::SecurityKind::aShare;
 				}
 				else if ("index" == kind)
 				{
-					instrument.m_kind = market::InstrumentKind::index;
+					info.m_kind = market::SecurityKind::index;
 				}
 				else if ("fund" == kind)
 				{
-					instrument.m_kind = market::InstrumentKind::fund;
+					info.m_kind = market::SecurityKind::fund;
 				}
 				else if ("convertible_bond" == kind)
 				{
-					instrument.m_kind = market::InstrumentKind::convertibleBond;
+					info.m_kind = market::SecurityKind::convertibleBond;
 				}
 				if ("HKEX" == strExchange)
 				{
-					instrument.m_security.m_market = market::Exchange::hkex;
+					info.m_security.m_market = market::Exchange::hkex;
 				}
 				else if ("BSE" == strExchange)
 				{
-					instrument.m_security.m_market = market::Exchange::bse;
+					info.m_security.m_market = market::Exchange::bse;
 				}
-				else if ("SSE" == strExchange || instrument.m_security.m_code.starts_with('6'))
+				else if ("SSE" == strExchange || info.m_security.m_code.starts_with('6'))
 				{
-					instrument.m_security.m_market = market::Exchange::sse;
+					info.m_security.m_market = market::Exchange::sse;
 				}
-				else if ("SZSE" == strExchange || instrument.m_security.m_code.starts_with('0') || instrument.m_security.m_code.starts_with('3'))
+				else if ("SZSE" == strExchange || info.m_security.m_code.starts_with('0') || info.m_security.m_code.starts_with('3'))
 				{
-					instrument.m_security.m_market = market::Exchange::szse;
+					info.m_security.m_market = market::Exchange::szse;
 				}
 				else
 				{
-					instrument.m_security.m_market = market::Exchange::bse;
+					info.m_security.m_market = market::Exchange::bse;
 				}
-				instruments.emplace_back(std::move(instrument));
+				securityInfos.emplace_back(std::move(info));
 			}
 		}
-		if (instruments.empty())
+		if (securityInfos.empty())
 		{
 			failure = LogPythonFailure("instrument directory refresh");
 		}
 		Py_XDECREF(values);
 		PyGILState_Release(gil);
 		std::lock_guard<std::mutex> lck(m_state_mutex);
-		if (instruments.empty())
+		if (securityInfos.empty())
 		{
-			if (m_instruments.empty())
+			if (m_security_infos.empty())
 			{
 				SetStatus({ false, failure });
 			}
 			return false;
 		}
-		m_instruments = std::move(instruments);
+		m_security_infos = std::move(securityInfos);
 		SetStatus({ true, "ready" });
 		return true;
 	}
@@ -478,10 +478,10 @@ namespace provider
 	void CAkShareProvider::SetDepthHandler(_TyDepthHandler)
 	{
 	}
-	std::vector<market::CInstrument> CAkShareProvider::QueryInstruments() const
+	std::vector<market::CSecurityInfo> CAkShareProvider::QuerySecurityInfos() const
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
-		return m_instruments;
+		return m_security_infos;
 	}
 	std::vector<market::CSector> CAkShareProvider::QuerySectors(market::SectorType type)
 	{
@@ -583,21 +583,21 @@ namespace provider
 				{
 					continue;
 				}
-				market::CInstrument instrument;
-				instrument.m_security = Security(String(row, "symbol"));
-				instrument.m_name = String(row, "name");
-				const auto instrumentIter = std::find_if(m_instruments.begin(), m_instruments.end(), [&instrument](const market::CInstrument& current)
+				market::CSecurityInfo info;
+				info.m_security = Security(String(row, "symbol"));
+				info.m_name = String(row, "name");
+				const auto infoIter = std::find_if(m_security_infos.begin(), m_security_infos.end(), [&info](const market::CSecurityInfo& current)
 				{
-					return current.m_security == instrument.m_security;
+					return current.m_security == info.m_security;
 				});
-				if (m_instruments.end() != instrumentIter)
+				if (m_security_infos.end() != infoIter)
 				{
-					instrument.m_pinyin_full_aliases = instrumentIter->m_pinyin_full_aliases;
-					instrument.m_pinyin_short_aliases = instrumentIter->m_pinyin_short_aliases;
+					info.m_pinyin_full_aliases = infoIter->m_pinyin_full_aliases;
+					info.m_pinyin_short_aliases = infoIter->m_pinyin_short_aliases;
 				}
-				if (instrument.m_security.IsValid())
+				if (info.m_security.IsValid())
 				{
-					value.m_securities.emplace_back(std::move(instrument));
+					value.m_securities.emplace_back(std::move(info));
 				}
 			}
 			bOk = !value.m_securities.empty();

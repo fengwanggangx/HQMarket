@@ -9,6 +9,7 @@
 #include <chrono>
 #include <thread>
 #include <mutex>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <cstddef>
@@ -17,6 +18,13 @@
 #include <functional>
 #include <optional>
 #include <vector>
+
+namespace db
+{
+	class IDataBase;
+}
+
+struct CSecurityCache;
 
 class CHQEngine final
 {
@@ -47,14 +55,45 @@ public:
 	static CMarketOverview BuildMarketOverview(const _TyMarketSnapshot& snapshot);
 	std::optional<CMarketOverview> QueryMarketOverview(std::int64_t now) const;
 
+	enum class SecurityTable
+	{
+		security,
+		daily_status,
+		industry_membership
+	};
+
+	enum class SecurityWriteResult
+	{
+		applied,
+		unchanged,
+		conflict,
+		invalid,
+		database_error
+	};
+
+	using _TySecurityFields = std::map<std::string, std::optional<std::string>>;
+
+	// Map values use MySQL's canonical text form. nullopt represents SQL NULL.
+	struct CSecurityChange
+	{
+		SecurityTable m_table{ SecurityTable::security };
+		bool m_insert{ false };
+		_TySecurityFields m_key;
+		_TySecurityFields m_expected;
+		_TySecurityFields m_values;
+	};
+
+	SecurityWriteResult ApplySecurityChanges(const std::vector<CSecurityChange>& changes);
+
+	CHQEngine();
 	~CHQEngine();
-	bool Initialize(const std::filesystem::path& root);
+	bool Initialize(const std::filesystem::path& root, const std::filesystem::path& sqlitePath, bool marketScanEnabled);
 	void Stop();
 	bool Subscribe(const std::vector<market::CChannelInfo>& infos);
 	bool Unsubscribe(const std::vector<market::CChannelInfo>& infos);
 	std::optional<market::CQuote> QueryQuote(const market::CSecurity& security, std::uint64_t* sequence = nullptr) const;
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus = nullptr);
-	std::vector<market::CInstrument> QueryInstruments() const;
+	std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
 	std::optional<_TyMarketSnapshot> QueryMarketSnapshot(std::uint64_t version, bool hongKong, bool complete = false) const;
 	std::vector<market::CSector> QuerySectors(market::SectorType type);
 	market::CSectorConstituents QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode);
@@ -69,24 +108,21 @@ public:
 private:
 	void ConfigureMarketScan(const std::filesystem::path& root);
 
-	struct CSecurityDirectory
-	{
-		std::int64_t m_day{ 0 };
-		std::unordered_map<std::string, std::string> m_versions;
-		std::vector<market::CInstrument> m_instruments;
-		std::vector<market::CSector> m_sectors;
-		std::unordered_map<std::string, std::vector<market::CInstrument>> m_members;
-	};
-
 	void RefreshIndustryPrices();
-	bool RefreshSecurityDirectory(std::int64_t day);
+	std::unique_ptr<CSecurityCache> LoadSecurityCache(db::IDataBase& database, const std::string& date);
+	bool PublishSecurityCache(std::unique_ptr<CSecurityCache> cache, bool& scanChanged);
+	std::mutex m_security_sync_mutex;
+	std::filesystem::path m_market_root;
+	bool m_security_sync_running{ false };
+	bool m_market_scan_enabled{ false };
+	bool RefreshSecurityCache(const std::string& date);
 	market::CSector PriceSector(market::CSector sector) const;
 
-	mutable std::shared_mutex m_directory_mutex;
-	std::unique_ptr<CSecurityDirectory> m_security_directory;
+	mutable std::shared_mutex m_security_cache_mutex;
+	std::unique_ptr<CSecurityCache> m_security_cache;
 	std::unordered_map<std::string, market::CSector> m_industry_prices;
 
-	std::jthread m_directory_thread;
+	std::jthread m_security_cache_thread;
 	std::jthread m_industry_thread;
 	provider::CMooTdxProvider m_mootdx;
 	provider::CAkShareProvider m_akshare;

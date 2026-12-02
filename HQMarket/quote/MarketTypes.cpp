@@ -80,9 +80,9 @@ namespace market
 		return (m_market == arg.m_market) && (m_code == arg.m_code);
 	}
 
-	std::size_t CSecurityHash::operator()(const CSecurity& instrument) const
+	std::size_t CSecurityHash::operator()(const CSecurity& security) const
 	{
-		return std::hash<std::string>{}(instrument.String());
+		return std::hash<std::string>{}(security.String());
 	}
 
 	std::string CChannelInfo::String() const

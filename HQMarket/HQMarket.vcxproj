@@ -64,6 +64,7 @@
     <ClCompile Include="request\request.cpp" />
     <ClCompile Include="request\request.pb.cc" />
     <ClCompile Include="common\defines.cpp" />
+    <ClCompile Include="common\datetime.cpp" />
     <ClCompile Include="common\utility.cpp" />
     <ClCompile Include="ini\CINIHandler.cpp" />
     <ClCompile Include="ini\CIniFile.cpp" />
@@ -107,6 +108,7 @@
     <ClInclude Include="common\mapped_value.h" />
     <ClInclude Include="common\ISingleton.h" />
     <ClInclude Include="common\traits.h" />
+    <ClInclude Include="common\datetime.h" />
     <ClInclude Include="common\utility.h" />
     <ClInclude Include="ini\CINIHandler.h" />
     <ClInclude Include="ini\CIniFile.h" />

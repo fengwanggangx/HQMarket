@@ -40,7 +40,7 @@ public:
 	std::unique_ptr<net::CHttpResponseData> OnMarketSnapshotRequest(const net::CHttpRequest& req);
 	std::unique_ptr<net::CHttpResponseData> OnHealthRequest(const net::CHttpRequest& req);
 	std::unique_ptr<net::CHttpResponseData> OnMetricsRequest(const net::CHttpRequest& req);
-	std::unique_ptr<net::CHttpResponseData> OnInstrumentsRequest(const net::CHttpRequest& req);
+	std::unique_ptr<net::CHttpResponseData> OnSecurityInfosRequest(const net::CHttpRequest& req);
 
 private:
 	void OnDepth(market::CDepth&& depth);

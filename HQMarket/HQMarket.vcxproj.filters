@@ -69,6 +69,9 @@
     <ClCompile Include="common\defines.cpp">
       <Filter>common</Filter>
     </ClCompile>
+    <ClCompile Include="common\datetime.cpp">
+      <Filter>common</Filter>
+    </ClCompile>
     <ClCompile Include="common\utility.cpp">
       <Filter>common</Filter>
     </ClCompile>
@@ -181,6 +184,9 @@
       <Filter>common</Filter>
     </ClInclude>
     <ClInclude Include="common\traits.h">
+      <Filter>common</Filter>
+    </ClInclude>
+    <ClInclude Include="common\datetime.h">
       <Filter>common</Filter>
     </ClInclude>
     <ClInclude Include="common\utility.h">

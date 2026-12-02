@@ -13,7 +13,7 @@ add_executable(hqmarket_routing_tests HQCenterTests.cpp HQTestBoundaries.cpp "${
  "${hqRoot}/system/CHQCenter.cpp" "${hqRoot}/system/CHQService.cpp" "${hqRoot}/system/CSubscriptionMgr.cpp"
  "${hqRoot}/quote/CHQEngine.cpp" "${hqRoot}/quote/CHQCache.cpp" "${hqRoot}/quote/CHQRecorder.cpp" "${hqRoot}/quote/MarketTypes.cpp"
  "${hqRoot}/request/request.cpp" ${protoSources}
- "${hqRoot}/common/utility.cpp" "${hqRoot}/database/CDBEngine.cpp" "${hqRoot}/database/CODBC.cpp"
+ "${hqRoot}/common/datetime.cpp" "${hqRoot}/common/utility.cpp" "${hqRoot}/database/CDBEngine.cpp" "${hqRoot}/database/CODBC.cpp"
  "${hqRoot}/database/CMySQL.cpp" "${hqRoot}/database/CSQLite3.cpp" "${hqRoot}/database/COracle.cpp"
  "${hqRoot}/database/IDataBase.cpp" "${hqRoot}/database/common_db.cpp")
 target_include_directories(hqmarket_routing_tests PRIVATE "${hqRoot}/request" "${depInc}/spdlog" "${depInc}/protobuf" "${depInc}/libevent" "${depInc}/mysql" "${depInc}/mysql/mysql" "${depInc}/sqlite" "${depInc}/rapidjson")

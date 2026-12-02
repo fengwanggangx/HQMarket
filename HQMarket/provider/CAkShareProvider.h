@@ -23,9 +23,9 @@ namespace provider
 		void SetQuoteHandler(_TyQuoteHandler) override;
 		void SetDepthHandler(_TyDepthHandler) override;
 		void Stop() override;
-		std::vector<market::CInstrument> QueryInstruments() const;
-		bool RefreshInstruments();
-		void PopulateSecurityAliases(std::vector<market::CInstrument>& instruments);
+		std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
+		bool RefreshSecurityInfos(bool marketScanEnabled = false);
+		void PopulateSecurityAliases(std::vector<market::CSecurityInfo>& securityInfos);
 		std::vector<market::CSector> QuerySectors(market::SectorType type);
 		market::CSectorConstituents QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode);
 
@@ -35,7 +35,7 @@ namespace provider
 		market::CProviderStatus m_status;
 		void SetStatus(market::CProviderStatus status);
 		void* m_provider{ nullptr };
-		std::vector<market::CInstrument> m_instruments;
+		std::vector<market::CSecurityInfo> m_security_infos;
 		std::vector<market::CSector> m_sectors;
 		std::unordered_map<std::string, market::CSectorConstituents> m_sector_constituents;
 		std::chrono::steady_clock::time_point m_sector_expiry;

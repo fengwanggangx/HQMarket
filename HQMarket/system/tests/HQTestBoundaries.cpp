@@ -168,11 +168,11 @@ namespace provider
 	{
 		return true;
 	}
-	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CInstrument>&)
+	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CSecurityInfo>&)
 	{
 	}
 
-	bool CAkShareProvider::RefreshInstruments()
+	bool CAkShareProvider::RefreshSecurityInfos(bool)
 	{
 		return true;
 	}
@@ -220,9 +220,9 @@ namespace provider
 	void CAkShareProvider::Stop()
 	{
 	}
-	std::vector<market::CInstrument> CAkShareProvider::QueryInstruments() const
+	std::vector<market::CSecurityInfo> CAkShareProvider::QuerySecurityInfos() const
 	{
-		market::CInstrument info;
+		market::CSecurityInfo info;
 		info.m_security = { "600519", market::Exchange::sse };
 		info.m_name = "Sample \"name\" \\ exchange";
 		return { info };

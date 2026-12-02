@@ -1,10 +1,11 @@
 #include "CHQEngine.h"
+#include "../common/datetime.h"
 #include "../database/IDataBase.h"
 #include "../common/utility.h"
 #include "../log/CLogger.h"
 #include <algorithm>
 #include <charconv>
-#include <cstdlib>
+#include <initializer_list>
 #include <cmath>
 #include <limits>
 #include <fstream>
@@ -28,7 +29,7 @@ namespace
 		{
 			return false;
 		}
-		std::unordered_map<std::string, market::InstrumentKind> reference;
+		std::unordered_map<std::string, market::SecurityKind> reference;
 		std::set<std::string> halted;
 		std::unordered_map<std::string, std::int64_t> referencePrices;
 		std::unordered_map<std::string, std::pair<std::int64_t, std::int64_t>> referenceLimits;
@@ -48,14 +49,14 @@ namespace
 			{
 				continue;
 			}
-			market::InstrumentKind classification = market::InstrumentKind::unknown;
+			market::SecurityKind classification = market::SecurityKind::unknown;
 			if (hongKong)
 			{
 				if (!(row >> kind) || ("stock" != kind && "other" != kind))
 				{
 					return false;
 				}
-				classification = "stock" == kind ? market::InstrumentKind::hkStock : market::InstrumentKind::hkOther;
+				classification = "stock" == kind ? market::SecurityKind::hkStock : market::SecurityKind::hkOther;
 			}
 			while (row >> extra)
 			{
@@ -115,9 +116,9 @@ namespace
 			}
 		}
 		std::set<std::string> actual;
-		for (const auto& instrument : snapshot.m_instruments)
+		for (const auto& info : snapshot.m_security_infos)
 		{
-			actual.emplace(instrument.m_security.String());
+			actual.emplace(info.m_security.String());
 		}
 		if (!input.eof() || reference.empty())
 		{
@@ -131,9 +132,9 @@ namespace
 		{
 			return false;
 		}
-		for (auto& instrument : snapshot.m_instruments)
+		for (auto& info : snapshot.m_security_infos)
 		{
-			std::string security = instrument.m_security.String();
+			std::string security = info.m_security.String();
 			if (hongKong)
 			{
 				const auto mIter = reference.find(security);
@@ -141,18 +142,18 @@ namespace
 				{
 					continue;
 				}
-				instrument.m_kind = mIter->second;
+				info.m_kind = mIter->second;
 			}
 			if (hongKong)
 			{
-				instrument.m_status = halted.contains(security) ? "halted" : "normal";
+				info.m_status = halted.contains(security) ? "halted" : "normal";
 			}
 			const auto mIter = referenceLimits.find(security);
 			if (hongKong && referenceLimits.end() != mIter)
 			{
-				instrument.m_limit_down = mIter->second.first;
-				instrument.m_limit_up = mIter->second.second;
-				instrument.m_no_price_limit = 0 == instrument.m_limit_up;
+				info.m_limit_down = mIter->second.first;
+				info.m_limit_up = mIter->second.second;
+				info.m_no_price_limit = 0 == info.m_limit_up;
 			}
 		}
 		for (auto& quote : snapshot.m_quotes)
@@ -165,26 +166,210 @@ namespace
 		}
 		return verified;
 	}
+
+	std::string FmtSecurityCacheSql(const std::string& today)
+	{
+		// Read all inputs for the current directory in one InnoDB consistent read.
+		return
+			"SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status,"
+			"0,s.board,CAST(s.listed_on AS CHAR),CAST(s.delisted_on AS CHAR) "
+			"FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" + today +
+			" WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")"
+			" UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,NULL"
+			" FROM industry_dic WHERE scheme='sw' AND level=1"
+			" UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
+			"CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
+			" FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code"
+			" WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" + today +
+			" AND (r.effective_to IS NULL OR r.effective_to>" + today + ") ORDER BY 1,2,3,4,13,14";
+	}
+
+	using _TySecurityFields = CHQEngine::_TySecurityFields;
+	using _TySecurityWriteResult = CHQEngine::SecurityWriteResult;
+
+	struct CSecurityTableSpec
+	{
+		std::string_view m_name;
+		std::initializer_list<std::string_view> m_keys;
+		std::initializer_list<std::string_view> m_required;
+		std::initializer_list<std::string_view> m_nullable;
+	};
+
+	const CSecurityTableSpec* GetSecurityTableSpec(CHQEngine::SecurityTable table)
+	{
+		static const CSecurityTableSpec specs[]{
+			{ "security", { "code", "market" }, { "name", "kind" }, { "board", "listed_on", "delisted_on" } },
+			{ "security_daily_status", { "code", "market", "trading_day" }, { "trading_status", "limit_status" },
+				{ "reference_pre_close", "limit_up", "limit_down" } },
+			{ "security_industry", { "code", "market", "scheme", "industry_code", "effective_from" }, {}, { "effective_to" } }
+		};
+		std::size_t index = static_cast<std::size_t>(table);
+		return index < std::size(specs) ? &specs[index] : nullptr;
+	}
+
+	std::string SecuritySqlHex(const std::string& value)
+	{
+		std::string hex;
+		hex.reserve(value.size() * 2);
+		for (unsigned char byte : value)
+		{
+			hex += "0123456789ABCDEF"[byte >> 4];
+			hex += "0123456789ABCDEF"[byte & 15];
+		}
+		return hex;
+	}
+
+	std::string SecuritySqlValue(const std::optional<std::string>& value)
+	{
+		return value.has_value() ? "CONVERT(X'" + SecuritySqlHex(*value) + "' USING utf8mb4)" : "NULL";
+	}
+
+	bool IsValidSecurityChange(const CHQEngine::CSecurityChange& change, const CSecurityTableSpec& spec)
+	{
+		if (spec.m_keys.size() != change.m_key.size() || (change.m_insert ? !change.m_expected.empty() : change.m_expected.size() != change.m_values.size()))
+		{
+			return false;
+		}
+		for (std::string_view key : spec.m_keys)
+		{
+			const auto mIter = change.m_key.find(std::string(key));
+			if (change.m_key.end() == mIter || !mIter->second.has_value() || mIter->second->empty())
+			{
+				return false;
+			}
+		}
+		if (change.m_insert)
+		{
+			for (std::string_view required : spec.m_required)
+			{
+				if (!change.m_values.contains(std::string(required)))
+				{
+					return false;
+				}
+			}
+		}
+		for (const auto& [column, value] : change.m_values)
+		{
+			if (std::ranges::find(spec.m_nullable, column) == spec.m_nullable.end() &&
+				(!value.has_value() || std::ranges::find(spec.m_required, column) == spec.m_required.end()))
+			{
+				return false;
+			}
+			if (!change.m_insert && !change.m_expected.contains(column))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	_TySecurityWriteResult WriteSecurityChange(db::IDataBase& database, const CHQEngine::CSecurityChange& change, const CSecurityTableSpec& spec, const std::string& now)
+	{
+		std::string where = " WHERE ";
+		for (const auto& [column, value] : change.m_key)
+		{
+			where += column + "=" + SecuritySqlValue(value) + " AND ";
+		}
+		where.resize(where.size() - 5);
+		std::string table(spec.m_name);
+		std::string columns = "1";
+		for (const auto& [column, value] : change.m_expected)
+		{
+			columns += ",IFNULL(HEX(CAST(" + column + " AS BINARY)),'-')";
+		}
+		const db::CQueryTable& result = database.ExecQuery("SELECT " + columns + " FROM " + table + where + " FOR UPDATE");
+		if (result.m_columns.size() != 1 + change.m_expected.size() || 1 < result.m_rows.size())
+		{
+			return _TySecurityWriteResult::database_error;
+		}
+		if (change.m_insert != result.m_rows.empty())
+		{
+			return _TySecurityWriteResult::conflict;
+		}
+		std::string sql;
+		if (change.m_insert)
+		{
+			std::string values = now;
+			columns = "updated_at";
+			for (const _TySecurityFields* fields : { &change.m_key, &change.m_values })
+			{
+				for (const auto& [column, value] : *fields)
+				{
+					columns += "," + column;
+					values += "," + SecuritySqlValue(value);
+				}
+			}
+			sql = "INSERT INTO " + table + "(" + columns + ") VALUES (" + values + ")";
+		}
+		else
+		{
+			const db::_TyQueryRow& row = result.m_rows.front();
+			std::string assignments;
+			std::size_t index = 1;
+			for (const auto& [column, expected] : change.m_expected)
+			{
+				std::string actual = db::to_string(row[index++]);
+				if (actual != (expected.has_value() ? SecuritySqlHex(*expected) : "-"))
+				{
+					return _TySecurityWriteResult::conflict;
+				}
+				const std::optional<std::string>& value = change.m_values.at(column);
+				if (expected != value)
+				{
+					assignments += column + "=" + SecuritySqlValue(value) + ",";
+				}
+			}
+			if (assignments.empty())
+			{
+				return _TySecurityWriteResult::unchanged;
+			}
+			sql = "UPDATE " + table + " SET " + assignments + "updated_at=" + now + where;
+		}
+		return 0 == database.ExecUpdate(sql) ? _TySecurityWriteResult::applied : _TySecurityWriteResult::database_error;
+	}
+
+	struct CSecurityTransaction
+	{
+		db::IDataBase& m_database;
+		bool m_active{ true };
+
+		~CSecurityTransaction()
+		{
+			if (m_active)
+			{
+				m_database.RollBackTransaction();
+			}
+		}
+	};
 } // namespace
+
+struct CSecurityCache
+{
+	std::string m_date;
+	db::CQueryTable::_TyRows m_rows;
+	std::vector<market::CSecurityInfo> m_security_infos;
+	std::vector<market::CSector> m_sectors;
+	std::unordered_map<std::string, std::vector<market::CSecurityInfo>> m_members;
+};
 
 CHQEngine::CMarketOverview CHQEngine::BuildMarketOverview(const _TyMarketSnapshot& snapshot)
 {
 	CMarketOverview result;
 	result.m_version = snapshot.m_version;
 	result.m_snapshot_time = snapshot.m_finished_at;
-	std::unordered_map<market::CSecurity, const market::CInstrument*, market::CSecurityHash> stocks;
-	for (const auto& instrument : snapshot.m_instruments)
+	std::unordered_map<market::CSecurity, const market::CSecurityInfo*, market::CSecurityHash> stocks;
+	for (const auto& info : snapshot.m_security_infos)
 	{
-		market::Exchange exchange = instrument.m_security.m_market;
-		if (market::InstrumentKind::aShare == instrument.m_kind && (market::Exchange::sse == exchange || market::Exchange::szse == exchange))
+		market::Exchange exchange = info.m_security.m_market;
+		if (market::SecurityKind::aShare == info.m_kind && (market::Exchange::sse == exchange || market::Exchange::szse == exchange))
 		{
-			stocks.try_emplace(instrument.m_security, &instrument);
+			stocks.try_emplace(info.m_security, &info);
 		}
 	}
 	result.m_expected = stocks.size();
-	for (const auto& [security, instrument] : stocks)
+	for (const auto& [security, info] : stocks)
 	{
-		if ("halted" == instrument->m_status)
+		if ("halted" == info->m_status)
 		{
 			++result.m_halted;
 		}
@@ -199,7 +384,7 @@ CHQEngine::CMarketOverview CHQEngine::BuildMarketOverview(const _TyMarketSnapsho
 		{
 			continue;
 		}
-		const market::CInstrument& instrument = *mIter->second;
+		const market::CSecurityInfo& info = *mIter->second;
 		++result.m_valid;
 		result.m_turnover_cents += std::clamp(quote.m_turnover, std::int64_t{ 0 }, (std::numeric_limits<std::int64_t>::max)() - result.m_turnover_cents);
 		result.m_rising += quote.m_last_price > quote.m_pre_close;
@@ -208,16 +393,16 @@ CHQEngine::CMarketOverview CHQEngine::BuildMarketOverview(const _TyMarketSnapsho
 		double percent = 100.0 * static_cast<double>(quote.m_last_price - quote.m_pre_close) / static_cast<double>(quote.m_pre_close);
 		std::size_t bucket = static_cast<std::size_t>(std::clamp(std::floor(percent) + 6.0, 0.0, 12.0));
 		++result.m_distribution[bucket];
-		if (!instrument.m_no_price_limit)
+		if (!info.m_no_price_limit)
 		{
-			if (4 != quote.m_price_scale || 0 >= instrument.m_limit_down || instrument.m_limit_down > instrument.m_limit_up)
+			if (4 != quote.m_price_scale || 0 >= info.m_limit_down || info.m_limit_down > info.m_limit_up)
 			{
 				result.m_limits_available = false;
 			}
 			else
 			{
-				result.m_limit_up += quote.m_last_price == instrument.m_limit_up;
-				result.m_limit_down += quote.m_last_price == instrument.m_limit_down;
+				result.m_limit_up += quote.m_last_price == info.m_limit_up;
+				result.m_limit_down += quote.m_last_price == info.m_limit_down;
 			}
 		}
 		stocks.erase(mIter);
@@ -243,6 +428,8 @@ std::optional<CHQEngine::CMarketOverview> CHQEngine::QueryMarketOverview(std::in
 	return m_complete_market_overview.has_value() ? m_complete_market_overview : m_market_overview;
 }
 
+CHQEngine::CHQEngine() = default;
+
 CHQEngine::~CHQEngine()
 {
 	Stop();
@@ -252,22 +439,18 @@ std::string CHQEngine::MarketMetrics() const
 {
 	std::ostringstream out;
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		out << "hqmarket_security_directory_ready " << (nullptr != m_security_directory) << '\n';
-		if (nullptr != m_security_directory)
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		out << "hqmarket_security_directory_ready " << (nullptr != m_security_cache) << '\n';
+		if (nullptr != m_security_cache)
 		{
 			std::array<std::size_t, 5> counts{};
-			for (const auto& item : m_security_directory->m_instruments)
+			for (const auto& item : m_security_cache->m_security_infos)
 			{
 				++counts[static_cast<std::size_t>(item.m_security.m_market)];
 			}
 			for (std::size_t index = 1; counts.size() > index; ++index)
 			{
 				out << "hqmarket_security_directory_count{market=\"" << market::GetMarketString(static_cast<market::Exchange>(index)) << "\"} " << counts[index] << '\n';
-			}
-			for (const auto& [dataset, version] : m_security_directory->m_versions)
-			{
-				out << "hqmarket_security_publication_version{dataset=\"" << dataset << "\"} " << version << '\n';
 			}
 		}
 	}
@@ -294,9 +477,9 @@ std::string CHQEngine::MarketMetrics() const
 	return out.str();
 }
 
-bool CHQEngine::Initialize(const std::filesystem::path& root)
+bool CHQEngine::Initialize(const std::filesystem::path& root, const std::filesystem::path& sqlitePath, bool marketScanEnabled)
 {
-	if (!m_recorder.Open(root / "data" / "hqmarket.db"))
+	if (!m_recorder.Open(sqlitePath))
 	{
 		return false;
 	}
@@ -325,13 +508,13 @@ bool CHQEngine::Initialize(const std::filesystem::path& root)
 	{
 		return false;
 	}
-	const char* scanEnabled = std::getenv("HQMARKET_ENABLE_MARKET_SCAN");
-	bool marketScanEnabled = nullptr != scanEnabled && "1" == std::string_view(scanEnabled);
-	std::int64_t initialTime = std::chrono::duration_cast<std::chrono::milliseconds>(
-		std::chrono::system_clock::now().time_since_epoch())
-								   .count();
 	m_akshare.Initialize();
-	RefreshSecurityDirectory(market::MarketDateIndex(initialTime));
+	{
+		std::lock_guard<std::mutex> lock(m_security_sync_mutex);
+		m_market_root = root;
+		m_market_scan_enabled = marketScanEnabled;
+	}
+	RefreshSecurityCache(datetime::GetSysDateTime(datetime::precision::year_day));
 	if (marketScanEnabled)
 	{
 		{
@@ -365,7 +548,11 @@ bool CHQEngine::Initialize(const std::filesystem::path& root)
 		}
 		ConfigureMarketScan(root);
 	}
-	m_directory_thread = std::jthread([this, root, marketScanEnabled](std::stop_token stop)
+	{
+		std::lock_guard<std::mutex> lock(m_security_sync_mutex);
+		m_security_sync_running = true;
+	}
+	m_security_cache_thread = std::jthread([this](std::stop_token stop)
 	{
 		std::mutex mutex;
 		std::condition_variable_any condition;
@@ -380,13 +567,7 @@ bool CHQEngine::Initialize(const std::filesystem::path& root)
 			{
 				break;
 			}
-			std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-				std::chrono::system_clock::now().time_since_epoch())
-								   .count();
-			if (RefreshSecurityDirectory(market::MarketDateIndex(now)) && marketScanEnabled)
-			{
-				ConfigureMarketScan(root);
-			}
+			RefreshSecurityCache(datetime::GetSysDateTime(datetime::precision::year_day));
 		}
 	});
 	m_industry_thread = std::jthread([this](std::stop_token stop)
@@ -406,182 +587,264 @@ bool CHQEngine::Initialize(const std::filesystem::path& root)
 	return true;
 }
 
-bool CHQEngine::RefreshSecurityDirectory(std::int64_t day)
+CHQEngine::SecurityWriteResult CHQEngine::ApplySecurityChanges(const std::vector<CSecurityChange>& changes)
 {
+	std::vector<const CSecurityChange*> ordered;
+	ordered.reserve(changes.size());
+	for (const CSecurityChange& change : changes)
+	{
+		const CSecurityTableSpec* spec = GetSecurityTableSpec(change.m_table);
+		if (nullptr == spec || !IsValidSecurityChange(change, *spec))
+		{
+			return SecurityWriteResult::invalid;
+		}
+		ordered.push_back(&change);
+	}
+	std::stable_sort(ordered.begin(), ordered.end(), [](const CSecurityChange* left, const CSecurityChange* right)
+	{
+		return left->m_table < right->m_table;
+	});
+	if (ordered.empty())
+	{
+		return SecurityWriteResult::unchanged;
+	}
+	std::lock_guard<std::mutex> lock(m_security_sync_mutex);
+	if (!m_security_sync_running)
+	{
+		return SecurityWriteResult::database_error;
+	}
 	db::_TyDBPtr database = CDBEngine::InstanceRef().GetDBPtr(db::em_database::mysql);
-	if (nullptr == database)
+	if (nullptr == database || !database->BeginTransaction())
+	{
+		return SecurityWriteResult::database_error;
+	}
+	CSecurityTransaction transaction{ *database };
+	std::string now = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count());
+	bool changed = false;
+	for (const CSecurityChange* change : ordered)
+	{
+		SecurityWriteResult result = WriteSecurityChange(*database, *change, *GetSecurityTableSpec(change->m_table), now);
+		if (SecurityWriteResult::applied == result)
+		{
+			changed = true;
+		}
+		else if (SecurityWriteResult::unchanged != result)
+		{
+			return result;
+		}
+	}
+	if (!changed)
+	{
+		return SecurityWriteResult::unchanged;
+	}
+	std::unique_ptr<CSecurityCache> cache = LoadSecurityCache(*database, datetime::GetSysDateTime(datetime::precision::year_day));
+	if (nullptr == cache || !database->EndTransaction())
+	{
+		return SecurityWriteResult::database_error;
+	}
+	transaction.m_active = false;
+	database.reset();
+	bool scanChanged = false;
+	PublishSecurityCache(std::move(cache), scanChanged);
+	if (scanChanged && m_market_scan_enabled)
+	{
+		ConfigureMarketScan(m_market_root);
+	}
+	return SecurityWriteResult::applied;
+}
+
+bool CHQEngine::RefreshSecurityCache(const std::string& date)
+{
+	std::lock_guard<std::mutex> lock(m_security_sync_mutex);
+	db::_TyDBPtr database = CDBEngine::InstanceRef().GetDBPtr(db::em_database::mysql);
+	std::unique_ptr<CSecurityCache> cache = nullptr != database ? LoadSecurityCache(*database, date) : nullptr;
+	database.reset();
+	if (nullptr == cache)
 	{
 		return false;
 	}
-	std::chrono::year_month_day date{ std::chrono::sys_days{ std::chrono::days{ day } } };
-	int dayNumber = static_cast<int>(date.year()) * 10000 + static_cast<int>(static_cast<unsigned>(date.month())) * 100 + static_cast<int>(static_cast<unsigned>(date.day()));
-	std::string today = std::to_string(dayNumber);
-	std::string inService = "(listed_on IS NULL OR listed_on<= " + today + ") AND (delisted_on IS NULL OR delisted_on> " + today + ")";
-	std::string daily = "daily:" + today;
-	// One InnoDB consistent read covers the publication markers and all rows.
-	std::string sql =
-		"SELECT 0,dataset,version,published_at,effective_date,NULL,NULL,NULL,NULL,NULL FROM security_publication "
-		"WHERE dataset IN ('directory','industry:sw','" +
-		daily + "') "
-				"UNION ALL SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status "
-				"FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" +
-		today +
-		" WHERE " + inService +
-		" UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL FROM industry_dic WHERE scheme='sw' AND level=1 "
-		"UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL "
-		"FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code "
-		"WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" +
-		today +
-		" AND (r.effective_to IS NULL OR r.effective_to>" + today + ") ORDER BY 1,2,3,4";
-	const db::CQueryTable& table = database->ExecQuery(sql);
+	bool scanChanged = false;
+	bool changed = PublishSecurityCache(std::move(cache), scanChanged);
+	if (scanChanged && m_security_sync_running && m_market_scan_enabled)
+	{
+		ConfigureMarketScan(m_market_root);
+	}
+	return changed;
+}
+
+std::unique_ptr<CSecurityCache> CHQEngine::LoadSecurityCache(db::IDataBase& database, const std::string& date)
+{
+	std::string sql = FmtSecurityCacheSql(date);
+	const db::CQueryTable& table = database.ExecQuery(sql);
 	if (table.m_columns.empty())
 	{
 		CLogger::Write(Level::Warning, "market", "MySQL security directory refresh failed");
-		return false;
+		return nullptr;
 	}
-	std::unique_ptr<CSecurityDirectory> directory = std::make_unique<CSecurityDirectory>();
-	directory->m_day = day;
+	std::unique_ptr<CSecurityCache> cache = std::make_unique<CSecurityCache>();
+	cache->m_date = date;
 	std::unordered_map<market::CSecurity, std::size_t, market::CSecurityHash> positions;
 	std::int64_t industryTime = 0;
 	for (const auto& row : table.m_rows)
 	{
 		int tag = 0;
-		if (10 != row.size() || !utility::to_number(db::QueryValueToString(row[0]), tag))
+		if (14 != row.size() || !utility::to_number(db::to_string(row[0]), tag))
 		{
-			return false;
+			return nullptr;
 		}
-		std::string code = db::QueryValueToString(row[1]);
-		std::string value = db::QueryValueToString(row[3]);
-		if (0 == tag)
+		std::string code = db::to_string(row[1]);
+		std::string value = db::to_string(row[3]);
+		std::int64_t updatedAt = 0;
+		if (!utility::to_number(db::to_string(row[10]), updatedAt))
 		{
-			directory->m_versions.emplace(code, db::QueryValueToString(row[2]));
-			if ("industry:sw" == code && !utility::to_number(value, industryTime))
-			{
-				return false;
-			}
-			continue;
+			return nullptr;
 		}
-		if (!directory->m_versions.contains("directory"))
-		{
-			return false;
-		}
+		industryTime = std::max(industryTime, updatedAt);
 		if (2 == tag)
 		{
-			if (0 < industryTime)
-			{
-				market::CSector sector;
-				sector.m_type = market::SectorType::industry;
-				sector.m_code = std::move(code);
-				sector.m_name = std::move(value);
-				sector.m_percent_scale = -1;
-				sector.m_snapshot_time = industryTime;
-				directory->m_sectors.emplace_back(std::move(sector));
-			}
+			market::CSector sector;
+			sector.m_type = market::SectorType::industry;
+			sector.m_code = std::move(code);
+			sector.m_name = std::move(value);
+			sector.m_percent_scale = -1;
+			cache->m_sectors.emplace_back(std::move(sector));
 			continue;
 		}
 		int exchange = 0;
-		if (!utility::to_number(db::QueryValueToString(row[2]), exchange) || 1 > exchange || 4 < exchange)
+		if (!utility::to_number(db::to_string(row[2]), exchange) || 1 > exchange || 4 < exchange)
 		{
-			return false;
+			return nullptr;
 		}
 		market::CSecurity security{ code, static_cast<market::Exchange>(exchange) };
 		if (!security.IsValid())
 		{
-			return false;
+			return nullptr;
 		}
 		if (3 == tag)
 		{
 			const auto mIter = positions.find(security);
-			if (positions.end() != mIter && 0 < industryTime)
+			if (positions.end() != mIter)
 			{
-				directory->m_members[value].push_back(directory->m_instruments[mIter->second]);
+				cache->m_members[value].push_back(cache->m_security_infos[mIter->second]);
 			}
 			continue;
 		}
 		int kind = 0;
-		if (1 != tag || value.empty() || !utility::to_number(db::QueryValueToString(row[4]), kind) || 1 > kind || 6 < kind ||
-			!positions.emplace(security, directory->m_instruments.size()).second)
+		if (1 != tag || value.empty() || !utility::to_number(db::to_string(row[4]), kind) || 1 > kind || 6 < kind ||
+			!positions.emplace(security, cache->m_security_infos.size()).second)
 		{
-			return false;
+			return nullptr;
 		}
-		market::CInstrument instrument;
-		instrument.m_security = std::move(security);
-		instrument.m_name = std::move(value);
-		instrument.m_kind = static_cast<market::InstrumentKind>(kind);
-		if (directory->m_versions.contains(daily))
+		auto& info = cache->m_security_infos.emplace_back();
+		info.m_security = std::move(security);
+		info.m_name = std::move(value);
+		info.m_kind = static_cast<market::SecurityKind>(kind);
+		if (!db::to_string(row[5]).empty())
 		{
-			std::string status = db::QueryValueToString(row[5]);
-			instrument.m_status = "2" == status ? "halted" : ("1" == status ? "normal" : "unknown");
-			utility::to_number(db::QueryValueToString(row[6]), instrument.m_reference_pre_close);
-			utility::to_number(db::QueryValueToString(row[7]), instrument.m_limit_up);
-			utility::to_number(db::QueryValueToString(row[8]), instrument.m_limit_down);
-			instrument.m_no_price_limit = "2" == db::QueryValueToString(row[9]);
+			std::string status = db::to_string(row[5]);
+			info.m_status = "2" == status ? "halted" : ("1" == status ? "normal" : "unknown");
+			utility::to_number(db::to_string(row[6]), info.m_reference_pre_close);
+			utility::to_number(db::to_string(row[7]), info.m_limit_up);
+			utility::to_number(db::to_string(row[8]), info.m_limit_down);
+			info.m_no_price_limit = "2" == db::to_string(row[9]);
 		}
-		directory->m_instruments.emplace_back(std::move(instrument));
+		else
+		{
+			info.m_status = "unknown";
+		}
 	}
-	database.reset();
-	if (directory->m_instruments.empty())
+	cache->m_rows = table.m_rows;
+	for (db::_TyQueryRow& row : cache->m_rows)
 	{
-		return false;
+		row[10] = std::monostate{};
 	}
-	for (auto& sector : directory->m_sectors)
+	if (cache->m_security_infos.empty())
 	{
-		const auto mIter = directory->m_members.find(sector.m_code);
-		if (directory->m_members.end() != mIter)
+		return nullptr;
+	}
+	for (auto& sector : cache->m_sectors)
+	{
+		sector.m_snapshot_time = industryTime;
+		const auto mIter = cache->m_members.find(sector.m_code);
+		if (cache->m_members.end() != mIter)
 		{
 			sector.m_member_count = static_cast<int>(mIter->second.size());
 		}
 	}
+	return cache;
+}
+
+bool CHQEngine::PublishSecurityCache(std::unique_ptr<CSecurityCache> cache, bool& scanChanged)
+{
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		if (nullptr != m_security_directory && day == m_security_directory->m_day && directory->m_versions == m_security_directory->m_versions)
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		if (nullptr != m_security_cache && cache->m_date == m_security_cache->m_date && cache->m_rows == m_security_cache->m_rows)
 		{
 			return false;
 		}
+		scanChanged = nullptr == m_security_cache || cache->m_date != m_security_cache->m_date ||
+			!std::ranges::equal(cache->m_security_infos, m_security_cache->m_security_infos,
+				[](const market::CSecurityInfo& left, const market::CSecurityInfo& right)
+				{
+					return left.m_security == right.m_security && left.m_name == right.m_name && left.m_kind == right.m_kind &&
+						left.m_status == right.m_status && left.m_reference_pre_close == right.m_reference_pre_close &&
+						left.m_limit_up == right.m_limit_up && left.m_limit_down == right.m_limit_down &&
+						left.m_no_price_limit == right.m_no_price_limit;
+				});
 	}
-	m_akshare.PopulateSecurityAliases(directory->m_instruments);
-	for (auto& [code, members] : directory->m_members)
+	std::unordered_map<market::CSecurity, std::size_t, market::CSecurityHash> positions;
+	for (std::size_t index = 0; index < cache->m_security_infos.size(); ++index)
+	{
+		positions.emplace(cache->m_security_infos[index].m_security, index);
+	}
+	m_akshare.PopulateSecurityAliases(cache->m_security_infos);
+	for (auto& [code, members] : cache->m_members)
 	{
 		for (auto& member : members)
 		{
-			const market::CInstrument& instrument = directory->m_instruments[positions.at(member.m_security)];
-			member.m_pinyin_full_aliases = instrument.m_pinyin_full_aliases;
-			member.m_pinyin_short_aliases = instrument.m_pinyin_short_aliases;
+			const market::CSecurityInfo& info = cache->m_security_infos[positions.at(member.m_security)];
+			member.m_pinyin_full_aliases = info.m_pinyin_full_aliases;
+			member.m_pinyin_short_aliases = info.m_pinyin_short_aliases;
 		}
 	}
-	std::unique_lock<std::shared_mutex> lock(m_directory_mutex);
-	m_security_directory.swap(directory);
-	lock.unlock();
-	CLogger::Write(Level::Info, "market", "MySQL security directory loaded for " + today);
+	{
+		std::unique_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		m_security_cache.swap(cache);
+		lock.unlock();
+	}
+	CLogger::Write(Level::Info, "market", "MySQL security directory refreshed");
 	return true;
 }
 
 void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 {
-	std::vector<market::CInstrument> instruments;
-	std::int64_t directoryDay = 0;
+	std::vector<market::CSecurityInfo> securityInfos;
+	std::string cacheDate;
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		if (nullptr != m_security_directory)
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		if (nullptr != m_security_cache)
 		{
-			instruments = m_security_directory->m_instruments;
-			directoryDay = m_security_directory->m_day;
+			securityInfos = m_security_cache->m_security_infos;
+			cacheDate = m_security_cache->m_date;
 		}
 	}
 	std::vector<market::CSecurity> securities;
-	securities.reserve(instruments.size());
-	for (const auto& instrument : instruments)
+	securities.reserve(securityInfos.size());
+	for (const auto& info : securityInfos)
 	{
-		securities.push_back(instrument.m_security);
+		securities.push_back(info.m_security);
 	}
 	std::ranges::sort(securities, [](const market::CSecurity& left, const market::CSecurity& right)
 	{
 		return left.m_market != right.m_market ? left.m_market < right.m_market : left.m_code < right.m_code;
 	});
 	securities.erase(std::unique(securities.begin(), securities.end()), securities.end());
-	m_mootdx.ConfigureScan(std::move(securities), root / "ini" / "market_sessions.txt", [this, directoryDay, instruments = std::move(instruments), referenceRoot = root / "ini"](bool hongKong, std::size_t expected, std::int64_t started, std::int64_t finished, std::vector<market::CQuote>&& quotes)
+	m_mootdx.ConfigureScan(std::move(securities), root / "ini" / "market_sessions.txt", [this, cacheDate, securityInfos = std::move(securityInfos), referenceRoot = root / "ini"](bool hongKong, std::size_t expected, std::int64_t started, std::int64_t finished, std::vector<market::CQuote>&& quotes)
 	{
-		if (quotes.empty() || directoryDay != market::MarketDateIndex(started) || directoryDay != market::MarketDateIndex(finished))
+		if (quotes.empty() ||
+			cacheDate != datetime::GetDateTime(std::chrono::sys_time<std::chrono::milliseconds>{ std::chrono::milliseconds{ started } }, datetime::precision::year_day) ||
+			cacheDate != datetime::GetDateTime(std::chrono::sys_time<std::chrono::milliseconds>{ std::chrono::milliseconds{ finished } }, datetime::precision::year_day))
 		{
 			return;
 		}
@@ -597,19 +860,19 @@ void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 				version = (std::max)(version, m_snapshots[hongKong]->m_version + 1);
 			}
 		}
-		std::vector<market::CInstrument> directory;
-		std::ranges::copy_if(instruments, std::back_inserter(directory), [hongKong](const market::CInstrument& instrument)
+		std::vector<market::CSecurityInfo> directory;
+		std::ranges::copy_if(securityInfos, std::back_inserter(directory), [hongKong](const market::CSecurityInfo& info)
 		{
-			return hongKong == (market::Exchange::hkex == instrument.m_security.m_market);
+			return hongKong == (market::Exchange::hkex == info.m_security.m_market);
 		});
 		_TyMarketSnapshot snapshot{ version, expected, started, finished, std::move(quotes), std::move(directory) };
 		snapshot.m_directory_verified = VerifyReferenceDirectory(referenceRoot / (hongKong ? "market_reference_hk.txt" : "market_reference_cn.txt"), finished, hongKong, snapshot);
 		std::unordered_map<market::CSecurity, std::int64_t, market::CSecurityHash> closes;
-		for (const auto& instrument : snapshot.m_instruments)
+		for (const auto& info : snapshot.m_security_infos)
 		{
-			if (0 < instrument.m_reference_pre_close)
+			if (0 < info.m_reference_pre_close)
 			{
-				closes.emplace(instrument.m_security, instrument.m_reference_pre_close);
+				closes.emplace(info.m_security, info.m_reference_pre_close);
 			}
 		}
 		for (auto& quote : snapshot.m_quotes)
@@ -630,11 +893,11 @@ void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 		{
 			covered.emplace(quote.m_security);
 		}
-		for (const auto& instrument : snapshot.m_instruments)
+		for (const auto& info : snapshot.m_security_infos)
 		{
-			if ("halted" == instrument.m_status)
+			if ("halted" == info.m_status)
 			{
-				covered.emplace(instrument.m_security);
+				covered.emplace(info.m_security);
 			}
 		}
 		bool complete = snapshot.m_directory_verified && covered.size() == snapshot.m_expected;
@@ -690,20 +953,22 @@ std::optional<CHQEngine::_TyMarketSnapshot> CHQEngine::QueryMarketSnapshot(std::
 
 void CHQEngine::Stop()
 {
-	if (m_directory_thread.joinable())
+	if (m_security_cache_thread.joinable())
 	{
-		m_directory_thread.request_stop();
-		m_directory_thread.join();
+		m_security_cache_thread.request_stop();
+		m_security_cache_thread.join();
 	}
 	if (m_industry_thread.joinable())
 	{
 		m_industry_thread.request_stop();
 		m_industry_thread.join();
 	}
+	std::lock_guard<std::mutex> syncLock(m_security_sync_mutex);
+	m_security_sync_running = false;
 	m_mootdx.Stop();
 	{
-		std::unique_lock<std::shared_mutex> lock(m_directory_mutex);
-		m_security_directory.reset();
+		std::unique_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		m_security_cache.reset();
 		m_industry_prices.clear();
 	}
 	std::lock_guard<std::mutex> fetchLock(m_mtx_historyfetch);
@@ -807,22 +1072,22 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 	return bars;
 }
 
-std::vector<market::CInstrument> CHQEngine::QueryInstruments() const
+std::vector<market::CSecurityInfo> CHQEngine::QuerySecurityInfos() const
 {
-	std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-	return nullptr == m_security_directory ? std::vector<market::CInstrument>{} : m_security_directory->m_instruments;
+	std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+	return nullptr == m_security_cache ? std::vector<market::CSecurityInfo>{} : m_security_cache->m_security_infos;
 }
 
 std::vector<market::CSector> CHQEngine::QuerySectors(market::SectorType type)
 {
 	std::vector<market::CSector> sectors;
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		if (nullptr == m_security_directory || market::SectorType::industry != type)
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		if (nullptr == m_security_cache || market::SectorType::industry != type)
 		{
 			return sectors;
 		}
-		sectors = m_security_directory->m_sectors;
+		sectors = m_security_cache->m_sectors;
 	}
 	for (auto& sector : sectors)
 	{
@@ -835,19 +1100,19 @@ market::CSectorConstituents CHQEngine::QuerySectorConstituents(market::SectorTyp
 {
 	market::CSectorConstituents result;
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		if (nullptr == m_security_directory || market::SectorType::industry != type)
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		if (nullptr == m_security_cache || market::SectorType::industry != type)
 		{
 			return result;
 		}
-		const auto vIter = std::ranges::find(m_security_directory->m_sectors, strSectorCode, &market::CSector::m_code);
-		if (m_security_directory->m_sectors.end() == vIter)
+		const auto vIter = std::ranges::find(m_security_cache->m_sectors, strSectorCode, &market::CSector::m_code);
+		if (m_security_cache->m_sectors.end() == vIter)
 		{
 			return result;
 		}
 		result.m_sector = *vIter;
-		const auto mIter = m_security_directory->m_members.find(strSectorCode);
-		if (m_security_directory->m_members.end() != mIter)
+		const auto mIter = m_security_cache->m_members.find(strSectorCode);
+		if (m_security_cache->m_members.end() != mIter)
 		{
 			result.m_securities = mIter->second;
 		}
@@ -860,8 +1125,8 @@ market::CSectorConstituents CHQEngine::QuerySectorConstituents(market::SectorTyp
 void CHQEngine::RefreshIndustryPrices()
 {
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
-		if (nullptr == m_security_directory || m_security_directory->m_sectors.empty())
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		if (nullptr == m_security_cache || m_security_cache->m_sectors.empty())
 		{
 			return;
 		}
@@ -872,14 +1137,14 @@ void CHQEngine::RefreshIndustryPrices()
 		std::string code = sector.m_code;
 		prices.emplace(std::move(code), std::move(sector));
 	}
-	std::unique_lock<std::shared_mutex> lock(m_directory_mutex);
+	std::unique_lock<std::shared_mutex> lock(m_security_cache_mutex);
 	m_industry_prices.swap(prices);
 }
 
 market::CSector CHQEngine::PriceSector(market::CSector sector) const
 {
 	{
-		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
+		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
 		const auto mIter = m_industry_prices.find(sector.m_code);
 		if (m_industry_prices.end() != mIter)
 		{

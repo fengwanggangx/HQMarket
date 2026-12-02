@@ -119,9 +119,17 @@ bool CBootLoader::Initialize()
 	m_tcp_server = std::make_unique<net::CTcpServer>(nTcpPort);
 	m_http_server = std::make_unique<net::CHttpServer>(nHttpPort);
 
+	bool marketScanEnabled = 1 == hIni.GetInt(ini::Config::System, "System", "allmarket_scan");
+	std::string sqliteFile = hIni.GetString(ini::Config::System, "System", "hq_sqlite");
+	if (sqliteFile.empty())
+	{
+		sqliteFile = "hqmarket.db";
+	}
+	std::filesystem::path sqlitePath = m_exec / "data" / sqliteFile;
+
 	m_hq_service = std::make_unique<CHQService>(m_python.get());
 	m_hq_center = std::make_unique<CHQCenter>(m_hq_service.get());
-	if (!m_hq_center->Initialize() || !m_hq_service->Initialize(m_exec))
+	if (!m_hq_center->Initialize() || !m_hq_service->Initialize(m_exec, sqlitePath, marketScanEnabled))
 	{
 		m_error_code = 10;
 		m_last_error = "HQMarket service initialization failed";
@@ -130,7 +138,7 @@ bool CBootLoader::Initialize()
 	m_tcp_server->RegisterHandler(std::bind_front(&CHQCenter::OnClientNetEvent, m_hq_center.get()));
 	m_http_server->RegisterHandler(net::HttpMethod::GET, "/health", std::bind_front(&CHQCenter::OnHealthRequest, m_hq_center.get()));
 	m_http_server->RegisterHandler(net::HttpMethod::GET, "/metrics", std::bind_front(&CHQCenter::OnMetricsRequest, m_hq_center.get()));
-	m_http_server->RegisterHandler(net::HttpMethod::GET, "/v1/instruments", std::bind_front(&CHQCenter::OnInstrumentsRequest, m_hq_center.get()));
+	m_http_server->RegisterHandler(net::HttpMethod::GET, "/v1/instruments", std::bind_front(&CHQCenter::OnSecurityInfosRequest, m_hq_center.get()));
 	m_http_server->RegisterHandler(net::HttpMethod::GET, "/v1/quotes", std::bind_front(&CHQCenter::OnQuoteRequest, m_hq_center.get()));
 	m_http_server->RegisterHandler(net::HttpMethod::GET, "/v1/market/overview", std::bind_front(&CHQCenter::OnMarketOverviewRequest, m_hq_center.get()));
 	m_http_server->RegisterHandler(net::HttpMethod::GET, "/v1/market/snapshot", std::bind_front(&CHQCenter::OnMarketSnapshotRequest, m_hq_center.get()));

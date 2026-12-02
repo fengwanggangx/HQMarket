@@ -32,7 +32,7 @@ namespace
 		return static_cast<wire::Exchange>(static_cast<int>(value));
 	}
 
-	market::CSecurity ParseInstrument(const std::string& value)
+	market::CSecurity ParseSecurity(const std::string& value)
 	{
 		market::CSecurity result;
 		std::size_t dot = value.rfind('.');
@@ -156,17 +156,17 @@ namespace
 		value->set_snapshot_time_ms(sector.m_snapshot_time);
 	}
 
-	void FillSecurityInfo(const market::CInstrument& instrument, wire::SecurityInfo* value)
+	void FillSecurityInfo(const market::CSecurityInfo& info, wire::SecurityInfo* value)
 	{
-		value->mutable_security()->set_symbol(instrument.m_security.m_code);
-		value->mutable_security()->set_exchange(ToWire(instrument.m_security.m_market));
-		value->set_name(instrument.m_name);
-		value->set_status(instrument.m_status);
-		for (const std::string& strAlias : instrument.m_pinyin_full_aliases)
+		value->mutable_security()->set_symbol(info.m_security.m_code);
+		value->mutable_security()->set_exchange(ToWire(info.m_security.m_market));
+		value->set_name(info.m_name);
+		value->set_status(info.m_status);
+		for (const std::string& strAlias : info.m_pinyin_full_aliases)
 		{
 			value->add_pinyin_full_aliases(strAlias);
 		}
-		for (const std::string& strAlias : instrument.m_pinyin_short_aliases)
+		for (const std::string& strAlias : info.m_pinyin_short_aliases)
 		{
 			value->add_pinyin_short_aliases(strAlias);
 		}
@@ -216,9 +216,9 @@ CHQService::~CHQService()
 	Stop();
 }
 
-bool CHQService::Initialize(const std::filesystem::path& root)
+bool CHQService::Initialize(const std::filesystem::path& root, const std::filesystem::path& sqlitePath, bool marketScanEnabled)
 {
-	return nullptr != m_python_runtime && m_python_runtime->IsInitialized() && m_engine.Initialize(root);
+	return nullptr != m_python_runtime && m_python_runtime->IsInitialized() && m_engine.Initialize(root, sqlitePath, marketScanEnabled);
 }
 
 void CHQService::Stop()
@@ -285,7 +285,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 				SendError(id, req, 1003, "subscription row requires security and channel");
 				return false;
 			}
-			market::CSecurity security = ParseInstrument(securityValue->second);
+			market::CSecurity security = ParseSecurity(securityValue->second);
 			market::Channel channel = ParseChannel(channelValue->second);
 			if (!security.IsValid() || !IsRealtimeChannel(channel))
 			{
@@ -297,7 +297,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 	}
 	else
 	{
-		market::CSecurity security = ParseInstrument(req.GetExtraData("security"));
+		market::CSecurity security = ParseSecurity(req.GetExtraData("security"));
 		market::Channel channel = ParseChannel(req.GetExtraData("channel"));
 		if (security.IsValid() && IsRealtimeChannel(channel))
 		{
@@ -418,26 +418,26 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 	if (_TyRequest::MARKET_SECURITIES_QUERY == type)
 	{
 		wire::SecurityList result;
-		std::vector<market::CInstrument> instruments = m_engine.QueryInstruments();
-		if (instruments.empty())
+		std::vector<market::CSecurityInfo> securityInfos = m_engine.QuerySecurityInfos();
+		if (securityInfos.empty())
 		{
 			SendError(id, req, StorageUnavailable, "security directory is not ready");
 			return false;
 		}
 		std::uint64_t version = 1469598103934665603ULL;
-		for (const market::CInstrument& instrument : instruments)
+		for (const market::CSecurityInfo& info : securityInfos)
 		{
 			wire::SecurityInfo* pInfo = result.add_securities();
-			FillSecurityInfo(instrument, pInfo);
-			HashString(version, instrument.m_security.m_code);
-			version = (version ^ static_cast<std::uint64_t>(instrument.m_security.m_market)) * 1099511628211ULL;
-			HashString(version, instrument.m_name);
-			HashString(version, instrument.m_status);
-			for (const std::string& strAlias : instrument.m_pinyin_full_aliases)
+			FillSecurityInfo(info, pInfo);
+			HashString(version, info.m_security.m_code);
+			version = (version ^ static_cast<std::uint64_t>(info.m_security.m_market)) * 1099511628211ULL;
+			HashString(version, info.m_name);
+			HashString(version, info.m_status);
+			for (const std::string& strAlias : info.m_pinyin_full_aliases)
 			{
 				HashString(version, strAlias);
 			}
-			for (const std::string& strAlias : instrument.m_pinyin_short_aliases)
+			for (const std::string& strAlias : info.m_pinyin_short_aliases)
 			{
 				HashString(version, strAlias);
 			}
@@ -495,10 +495,10 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		FillSector(constituents.m_sector, result.mutable_sector());
 		result.set_snapshot_time_ms(constituents.m_snapshot_time);
 		result.set_source("sw");
-		for (const auto& instrument : constituents.m_securities)
+		for (const auto& info : constituents.m_securities)
 		{
 			wire::SecurityInfo* pInfo = result.add_securities();
-			FillSecurityInfo(instrument, pInfo);
+			FillSecurityInfo(info, pInfo);
 		}
 		CRequest response;
 		response.SetType(type);
@@ -506,7 +506,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		return SendResponse(id, response);
 	}
 
-	market::CSecurity security = ParseInstrument(req.GetExtraData("security"));
+	market::CSecurity security = ParseSecurity(req.GetExtraData("security"));
 	market::Channel channel = _TyRequest::MARKET_QUOTE_QUERY == type ? market::Channel::quote : ParseChannel(req.GetExtraData("channel"));
 	if (!security.IsValid() || ((market::Channel::quote != channel) && (market::Channel::bar_1m != channel) && (market::Channel::bar_1d != channel)))
 	{
@@ -649,9 +649,9 @@ std::string CHQService::MetricsText(std::size_t nClients) const
 	return out.str();
 }
 
-std::string CHQService::QuoteJson(const std::string& strInstrument) const
+std::string CHQService::QuoteJson(const std::string& strSecurity) const
 {
-	std::optional<market::CQuote> quote = m_engine.QueryQuote(ParseInstrument(strInstrument));
+	std::optional<market::CQuote> quote = m_engine.QueryQuote(ParseSecurity(strSecurity));
 	if (!quote.has_value())
 	{
 		return "{}";
@@ -744,15 +744,15 @@ std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t of
 	{
 		std::string selected = scope.empty() ? "a_share" : scope;
 		std::unordered_set<market::CSecurity, market::CSecurityHash> securities;
-		for (const auto& instrument : snapshot->m_instruments)
+		for (const auto& info : snapshot->m_security_infos)
 		{
-			bool matches = ("a_share" == selected && market::InstrumentKind::aShare == instrument.m_kind) || ("index" == selected && market::InstrumentKind::index == instrument.m_kind) || ("fund" == selected && market::InstrumentKind::fund == instrument.m_kind) || ("convertible_bond" == selected && market::InstrumentKind::convertibleBond == instrument.m_kind) || ("hk" == selected && market::Exchange::hkex == instrument.m_security.m_market && (board.empty() || market::InstrumentKind::hkStock == instrument.m_kind));
+			bool matches = ("a_share" == selected && market::SecurityKind::aShare == info.m_kind) || ("index" == selected && market::SecurityKind::index == info.m_kind) || ("fund" == selected && market::SecurityKind::fund == info.m_kind) || ("convertible_bond" == selected && market::SecurityKind::convertibleBond == info.m_kind) || ("hk" == selected && market::Exchange::hkex == info.m_security.m_market && (board.empty() || market::SecurityKind::hkStock == info.m_kind));
 			if (matches)
 			{
-				securities.emplace(instrument.m_security);
-				if ("halted" == instrument.m_status)
+				securities.emplace(info.m_security);
+				if ("halted" == info.m_status)
 				{
-					halted.emplace(instrument.m_security);
+					halted.emplace(info.m_security);
 				}
 			}
 		}
@@ -764,11 +764,11 @@ std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t of
 	}
 	else
 	{
-		for (const auto& instrument : snapshot->m_instruments)
+		for (const auto& info : snapshot->m_security_infos)
 		{
-			if ("halted" == instrument.m_status)
+			if ("halted" == info.m_status)
 			{
-				halted.emplace(instrument.m_security);
+				halted.emplace(info.m_security);
 			}
 		}
 	}
@@ -933,37 +933,37 @@ std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t of
 	return buffer.GetString();
 }
 
-std::string CHQService::InstrumentsJson() const
+std::string CHQService::SecurityInfosJson() const
 {
-	std::vector<market::CInstrument> values = m_engine.QueryInstruments();
+	std::vector<market::CSecurityInfo> values = m_engine.QuerySecurityInfos();
 	rapidjson::StringBuffer buffer;
 	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
 	writer.StartArray();
-	for (const market::CInstrument& instrument : values)
+	for (const market::CSecurityInfo& info : values)
 	{
-		std::string security = instrument.m_security.String();
+		std::string security = info.m_security.String();
 		writer.StartObject();
 		writer.Key("security");
 		writer.String(security.data(), static_cast<rapidjson::SizeType>(security.size()));
 		writer.Key("name");
-		writer.String(instrument.m_name.data(), static_cast<rapidjson::SizeType>(instrument.m_name.size()));
+		writer.String(info.m_name.data(), static_cast<rapidjson::SizeType>(info.m_name.size()));
 		writer.Key("status");
-		writer.String(instrument.m_status.data(), static_cast<rapidjson::SizeType>(instrument.m_status.size()));
+		writer.String(info.m_status.data(), static_cast<rapidjson::SizeType>(info.m_status.size()));
 		writer.EndObject();
 	}
 	writer.EndArray();
 	return buffer.GetString();
 }
 
-std::string CHQService::BarsJson(const std::string& strInstrument, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange)
+std::string CHQService::BarsJson(const std::string& strSecurity, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange)
 {
-	market::CSecurity security = ParseInstrument(strInstrument);
+	market::CSecurity security = ParseSecurity(strSecurity);
 	market::Channel channel = strChannel.empty() ? market::Channel::bar_1d : ParseChannel(strChannel);
 	if (security.m_code.empty() || market::Exchange::unknown == security.m_market ||
 		(market::Channel::bar_1d != channel && market::Channel::bar_1m != channel))
 	{
 		status = 400;
-		return R"({"error":"invalid instrument or bar channel"})";
+		return R"({"error":"invalid info or bar channel"})";
 	}
 	std::int64_t begin = 0;
 	std::int64_t end = 0;
