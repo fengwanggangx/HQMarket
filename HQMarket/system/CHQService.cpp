@@ -218,12 +218,12 @@ CHQService::~CHQService()
 
 bool CHQService::Initialize(const std::filesystem::path& root)
 {
-	return nullptr != m_python_runtime && m_python_runtime->IsInitialized() && m_broker.Initialize(root);
+	return nullptr != m_python_runtime && m_python_runtime->IsInitialized() && m_engine.Initialize(root);
 }
 
 void CHQService::Stop()
 {
-	m_broker.Stop();
+	m_engine.Stop();
 }
 
 bool CHQService::OnRequest(const CRequest& req)
@@ -251,7 +251,7 @@ void CHQService::HandleClientDisconnected(net::_TyConnectionId id)
 	std::vector<market::CChannelInfo> removed = m_subscriptions.RemoveClient(id);
 	if (!removed.empty())
 	{
-		m_broker.Unsubscribe(removed);
+		m_engine.Unsubscribe(removed);
 	}
 }
 
@@ -315,11 +315,11 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 	{
 		if (bSubscribe)
 		{
-			m_broker.Subscribe(changed);
+			m_engine.Subscribe(changed);
 		}
 		else
 		{
-			m_broker.Unsubscribe(changed);
+			m_engine.Unsubscribe(changed);
 		}
 	}
 
@@ -347,7 +347,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 				continue;
 			}
 			std::uint64_t sequence = 0;
-			std::optional<market::CQuote> quote = m_broker.QueryQuote(subscription.m_security, &sequence);
+			std::optional<market::CQuote> quote = m_engine.QueryQuote(subscription.m_security, &sequence);
 			if (quote.has_value())
 			{
 				wire::QuoteData quoteData;
@@ -418,7 +418,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 	if (_TyRequest::MARKET_SECURITIES_QUERY == type)
 	{
 		wire::SecurityList result;
-		std::vector<market::CInstrument> instruments = m_broker.QueryInstruments();
+		std::vector<market::CInstrument> instruments = m_engine.QueryInstruments();
 		if (instruments.empty())
 		{
 			SendError(id, req, StorageUnavailable, "security directory is not ready");
@@ -456,7 +456,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 			SendError(id, req, 1003, "unsupported sector type");
 			return false;
 		}
-		std::vector<market::CSector> sectors = m_broker.QuerySectors(market::SectorType::industry);
+		std::vector<market::CSector> sectors = m_engine.QuerySectors(market::SectorType::industry);
 		if (sectors.empty())
 		{
 			SendError(id, req, StorageUnavailable, "sector data is unavailable");
@@ -484,7 +484,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 			SendError(id, req, 1003, "invalid sector constituent request");
 			return false;
 		}
-		market::CSectorConstituents constituents = m_broker.QuerySectorConstituents(market::SectorType::industry, strSectorCode);
+		market::CSectorConstituents constituents = m_engine.QuerySectorConstituents(market::SectorType::industry, strSectorCode);
 		if (constituents.m_sector.m_code.empty())
 		{
 			SendError(id, req, StorageUnavailable, "sector constituents are unavailable");
@@ -522,7 +522,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 	CRequest response;
 	if (market::Channel::quote == channel)
 	{
-		std::optional<market::CQuote> quote = m_broker.QueryQuote(security);
+		std::optional<market::CQuote> quote = m_engine.QueryQuote(security);
 		pResult->set_found(quote.has_value());
 		if (quote.has_value())
 		{
@@ -547,7 +547,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 			return false;
 		}
 		market::CProviderStatus history{ true, "" };
-		std::vector<market::CBar> bars = m_broker.QueryBars(security, channel, begin, end, &history);
+		std::vector<market::CBar> bars = m_engine.QueryBars(security, channel, begin, end, &history);
 		if (bars.empty() && !history.m_healthy)
 		{
 			SetError(response, req, StorageUnavailable,
@@ -629,12 +629,12 @@ void CHQService::OnDepth(market::CDepth&& depth)
 
 std::string CHQService::HealthJson() const
 {
-	market::CProviderStatus realtime = m_broker.RealtimeStatus();
-	market::CProviderStatus history = m_broker.HistoryStatus();
+	market::CProviderStatus realtime = m_engine.RealtimeStatus();
+	market::CProviderStatus history = m_engine.HistoryStatus();
 	std::ostringstream out;
 	out << "{\"status\":\"" << ((realtime.m_healthy && history.m_healthy) ? "ok" : "degraded")
 		<< "\",\"python\":" << (((nullptr != m_python_runtime) && m_python_runtime->IsInitialized()) ? "true" : "false")
-		<< ",\"sqlite\":" << (m_broker.IsRecorderOpen() ? "true" : "false")
+		<< ",\"sqlite\":" << (m_engine.IsRecorderOpen() ? "true" : "false")
 		<< ",\"mootdx\":" << (realtime.m_healthy ? "true" : "false")
 		<< ",\"akshare\":" << (history.m_healthy ? "true" : "false") << "}";
 	return out.str();
@@ -644,14 +644,14 @@ std::string CHQService::MetricsText(std::size_t nClients) const
 {
 	std::ostringstream out;
 	out << "hqmarket_clients " << nClients
-		<< "\nhqmarket_quotes_cached " << m_broker.QuoteCount() << "\n";
-	out << m_broker.MarketMetrics();
+		<< "\nhqmarket_quotes_cached " << m_engine.QuoteCount() << "\n";
+	out << m_engine.MarketMetrics();
 	return out.str();
 }
 
 std::string CHQService::QuoteJson(const std::string& strInstrument) const
 {
-	std::optional<market::CQuote> quote = m_broker.QueryQuote(ParseInstrument(strInstrument));
+	std::optional<market::CQuote> quote = m_engine.QueryQuote(ParseInstrument(strInstrument));
 	if (!quote.has_value())
 	{
 		return "{}";
@@ -668,7 +668,7 @@ std::string CHQService::QuoteJson(const std::string& strInstrument) const
 std::string CHQService::MarketOverviewJson() const
 {
 	std::int64_t now = NowMilliseconds();
-	std::optional<CHQBroker::CMarketOverview> overview = m_broker.QueryMarketOverview(now);
+	std::optional<CHQEngine::CMarketOverview> overview = m_engine.QueryMarketOverview(now);
 	if (!overview.has_value())
 	{
 		return R"({"status":"preparing"})";
@@ -729,7 +729,7 @@ std::string CHQService::MarketOverviewJson() const
 
 std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t offset, std::size_t limit, const std::string& board, const std::string& scope, bool allowPartial, _TyMarketSnapshotPage* page) const
 {
-	std::optional<CHQBroker::_TyMarketSnapshot> snapshot = m_broker.QueryMarketSnapshot(version, "hk" == scope, !board.empty() && !allowPartial);
+	std::optional<CHQEngine::_TyMarketSnapshot> snapshot = m_engine.QueryMarketSnapshot(version, "hk" == scope, !board.empty() && !allowPartial);
 	if (!snapshot.has_value())
 	{
 		if (nullptr != page)
@@ -935,7 +935,7 @@ std::string CHQService::MarketSnapshotJson(std::uint64_t version, std::size_t of
 
 std::string CHQService::InstrumentsJson() const
 {
-	std::vector<market::CInstrument> values = m_broker.QueryInstruments();
+	std::vector<market::CInstrument> values = m_engine.QueryInstruments();
 	rapidjson::StringBuffer buffer;
 	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
 	writer.StartArray();
@@ -980,7 +980,7 @@ std::string CHQService::BarsJson(const std::string& strInstrument, const std::st
 		return R"({"error":"invalid query time range"})";
 	}
 	market::CProviderStatus history{ true, "" };
-	std::vector<market::CBar> values = m_broker.QueryBars(security, channel, begin, end, &history);
+	std::vector<market::CBar> values = m_engine.QueryBars(security, channel, begin, end, &history);
 	if (values.empty() && !history.m_healthy)
 	{
 		status = 503;
@@ -1021,12 +1021,12 @@ void CHQService::SetReplyHandler(_TyReplyHandler&& handler)
 
 void CHQService::SetQuoteHandler(_TyQuoteHandler&& handler)
 {
-	m_broker.SetQuoteHandler(std::move(handler));
+	m_engine.SetQuoteHandler(std::move(handler));
 }
 
 void CHQService::SetDepthHandler(_TyDepthHandler&& handler)
 {
-	m_broker.SetDepthHandler(std::move(handler));
+	m_engine.SetDepthHandler(std::move(handler));
 }
 
 bool CHQService::SendResponse(net::_TyConnectionId id, const CRequest& req) const

@@ -79,7 +79,7 @@
       <Filter>ini</Filter>
     </ClCompile>
     <ClCompile Include="main.cpp" />
-    <ClCompile Include="quote\CHQBroker.cpp">
+    <ClCompile Include="quote\CHQEngine.cpp">
       <Filter>quote</Filter>
     </ClCompile>
     <ClCompile Include="system\CSubscriptionMgr.cpp">
@@ -195,7 +195,7 @@
     <ClInclude Include="system\CSubscriptionMgr.h">
       <Filter>system</Filter>
     </ClInclude>
-    <ClInclude Include="quote\CHQBroker.h">
+    <ClInclude Include="quote\CHQEngine.h">
       <Filter>quote</Filter>
     </ClInclude>
     <ClInclude Include="quote\IMarketProvider.h">

@@ -1,7 +1,7 @@
 #ifndef HQMARKET_SYSTEM_CHQSERVICE_H
 #define HQMARKET_SYSTEM_CHQSERVICE_H
 
-#include "../quote/CHQBroker.h"
+#include "../quote/CHQEngine.h"
 #include "../request/request.h"
 #include "CSubscriptionMgr.h"
 #include <mutex>
@@ -17,8 +17,8 @@ class CHQService final
 	friend class CHQRoutingTests;
 
 public:
-	using _TyQuoteHandler = CHQBroker::_TyQuoteHandler;
-	using _TyDepthHandler = CHQBroker::_TyDepthHandler;
+	using _TyQuoteHandler = CHQEngine::_TyQuoteHandler;
+	using _TyDepthHandler = CHQEngine::_TyDepthHandler;
 	using _TyBroadcastHandler = std::function<void(const std::vector<net::_TyConnectionId>&, const CRequest&)>;
 	using _TyReplyHandler = std::function<bool(net::_TyConnectionId, const CRequest&)>;
 
@@ -54,7 +54,7 @@ private:
 	bool SendResponse(net::_TyConnectionId id, const CRequest& req) const;
 	void SendError(net::_TyConnectionId id, const CRequest& req, int code, const std::string& message) const;
 
-	CHQBroker m_broker;
+	CHQEngine m_engine;
 	// Sending can synchronously report a disconnect back to this service.
 	std::recursive_mutex m_mtx_subscriptions;
 	CSubscriptionMgr m_subscriptions;

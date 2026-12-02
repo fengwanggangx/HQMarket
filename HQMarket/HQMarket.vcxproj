@@ -69,7 +69,7 @@
     <ClCompile Include="ini\CIniFile.cpp" />
     <ClCompile Include="log\CLogger.cpp" />
     <ClCompile Include="main.cpp" />
-    <ClCompile Include="quote\CHQBroker.cpp" />
+    <ClCompile Include="quote\CHQEngine.cpp" />
     <ClCompile Include="quote\CHQCache.cpp" />
     <ClCompile Include="system\CSubscriptionMgr.cpp" />
     <ClCompile Include="quote\MarketTypes.cpp" />
@@ -110,7 +110,7 @@
     <ClInclude Include="common\utility.h" />
     <ClInclude Include="ini\CINIHandler.h" />
     <ClInclude Include="ini\CIniFile.h" />
-    <ClInclude Include="quote\CHQBroker.h" />
+    <ClInclude Include="quote\CHQEngine.h" />
     <ClInclude Include="quote\CHQCache.h" />
     <ClInclude Include="system\CSubscriptionMgr.h" />
     <ClInclude Include="quote\IMarketProvider.h" />

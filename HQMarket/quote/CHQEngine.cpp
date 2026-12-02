@@ -1,4 +1,4 @@
-#include "CHQBroker.h"
+#include "CHQEngine.h"
 #include "../database/IDataBase.h"
 #include "../common/utility.h"
 #include "../log/CLogger.h"
@@ -167,7 +167,7 @@ namespace
 	}
 } // namespace
 
-CHQBroker::CMarketOverview CHQBroker::BuildMarketOverview(const _TyMarketSnapshot& snapshot)
+CHQEngine::CMarketOverview CHQEngine::BuildMarketOverview(const _TyMarketSnapshot& snapshot)
 {
 	CMarketOverview result;
 	result.m_version = snapshot.m_version;
@@ -228,7 +228,7 @@ CHQBroker::CMarketOverview CHQBroker::BuildMarketOverview(const _TyMarketSnapsho
 	return result;
 }
 
-std::optional<CHQBroker::CMarketOverview> CHQBroker::QueryMarketOverview(std::int64_t now) const
+std::optional<CHQEngine::CMarketOverview> CHQEngine::QueryMarketOverview(std::int64_t now) const
 {
 	std::shared_lock<std::shared_mutex> lock(m_snapshot_mutex);
 	std::int64_t day = market::MarketDateIndex(now);
@@ -243,12 +243,12 @@ std::optional<CHQBroker::CMarketOverview> CHQBroker::QueryMarketOverview(std::in
 	return m_complete_market_overview.has_value() ? m_complete_market_overview : m_market_overview;
 }
 
-CHQBroker::~CHQBroker()
+CHQEngine::~CHQEngine()
 {
 	Stop();
 }
 
-std::string CHQBroker::MarketMetrics() const
+std::string CHQEngine::MarketMetrics() const
 {
 	std::ostringstream out;
 	{
@@ -294,7 +294,7 @@ std::string CHQBroker::MarketMetrics() const
 	return out.str();
 }
 
-bool CHQBroker::Initialize(const std::filesystem::path& root)
+bool CHQEngine::Initialize(const std::filesystem::path& root)
 {
 	if (!m_recorder.Open(root / "data" / "hqmarket.db"))
 	{
@@ -406,7 +406,7 @@ bool CHQBroker::Initialize(const std::filesystem::path& root)
 	return true;
 }
 
-bool CHQBroker::RefreshSecurityDirectory(std::int64_t day)
+bool CHQEngine::RefreshSecurityDirectory(std::int64_t day)
 {
 	db::_TyDBPtr database = CDBEngine::InstanceRef().GetDBPtr(db::em_database::mysql);
 	if (nullptr == database)
@@ -556,7 +556,7 @@ bool CHQBroker::RefreshSecurityDirectory(std::int64_t day)
 	return true;
 }
 
-void CHQBroker::ConfigureMarketScan(const std::filesystem::path& root)
+void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 {
 	std::vector<market::CInstrument> instruments;
 	std::int64_t directoryDay = 0;
@@ -670,7 +670,7 @@ void CHQBroker::ConfigureMarketScan(const std::filesystem::path& root)
 	});
 }
 
-std::optional<CHQBroker::_TyMarketSnapshot> CHQBroker::QueryMarketSnapshot(std::uint64_t version, bool hongKong, bool complete) const
+std::optional<CHQEngine::_TyMarketSnapshot> CHQEngine::QueryMarketSnapshot(std::uint64_t version, bool hongKong, bool complete) const
 {
 	std::shared_lock<std::shared_mutex> lock(m_snapshot_mutex);
 	if (m_complete_snapshots[hongKong].has_value() && ((0 == version && complete) || m_complete_snapshots[hongKong]->m_version == version))
@@ -688,7 +688,7 @@ std::optional<CHQBroker::_TyMarketSnapshot> CHQBroker::QueryMarketSnapshot(std::
 	return std::nullopt;
 }
 
-void CHQBroker::Stop()
+void CHQEngine::Stop()
 {
 	if (m_directory_thread.joinable())
 	{
@@ -713,22 +713,22 @@ void CHQBroker::Stop()
 	m_recorder.Close();
 }
 
-bool CHQBroker::Subscribe(const std::vector<market::CChannelInfo>& infos)
+bool CHQEngine::Subscribe(const std::vector<market::CChannelInfo>& infos)
 {
 	return m_mootdx.Subscribe(infos);
 }
 
-bool CHQBroker::Unsubscribe(const std::vector<market::CChannelInfo>& infos)
+bool CHQEngine::Unsubscribe(const std::vector<market::CChannelInfo>& infos)
 {
 	return m_mootdx.Unsubscribe(infos);
 }
 
-std::optional<market::CQuote> CHQBroker::QueryQuote(const market::CSecurity& security, std::uint64_t* sequence) const
+std::optional<market::CQuote> CHQEngine::QueryQuote(const market::CSecurity& security, std::uint64_t* sequence) const
 {
 	return m_cache.GetQuote(security, sequence);
 }
 
-std::vector<market::CBar> CHQBroker::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
+std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
 {
 
 	std::string key = security.String() + ":" + std::to_string(static_cast<int>(channel)) + ":" +
@@ -807,13 +807,13 @@ std::vector<market::CBar> CHQBroker::QueryBars(const market::CSecurity& security
 	return bars;
 }
 
-std::vector<market::CInstrument> CHQBroker::QueryInstruments() const
+std::vector<market::CInstrument> CHQEngine::QueryInstruments() const
 {
 	std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
 	return nullptr == m_security_directory ? std::vector<market::CInstrument>{} : m_security_directory->m_instruments;
 }
 
-std::vector<market::CSector> CHQBroker::QuerySectors(market::SectorType type)
+std::vector<market::CSector> CHQEngine::QuerySectors(market::SectorType type)
 {
 	std::vector<market::CSector> sectors;
 	{
@@ -831,7 +831,7 @@ std::vector<market::CSector> CHQBroker::QuerySectors(market::SectorType type)
 	return sectors;
 }
 
-market::CSectorConstituents CHQBroker::QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode)
+market::CSectorConstituents CHQEngine::QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode)
 {
 	market::CSectorConstituents result;
 	{
@@ -857,7 +857,7 @@ market::CSectorConstituents CHQBroker::QuerySectorConstituents(market::SectorTyp
 	return result;
 }
 
-void CHQBroker::RefreshIndustryPrices()
+void CHQEngine::RefreshIndustryPrices()
 {
 	{
 		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
@@ -876,7 +876,7 @@ void CHQBroker::RefreshIndustryPrices()
 	m_industry_prices.swap(prices);
 }
 
-market::CSector CHQBroker::PriceSector(market::CSector sector) const
+market::CSector CHQEngine::PriceSector(market::CSector sector) const
 {
 	{
 		std::shared_lock<std::shared_mutex> lock(m_directory_mutex);
@@ -898,32 +898,32 @@ market::CSector CHQBroker::PriceSector(market::CSector sector) const
 	return sector;
 }
 
-market::CProviderStatus CHQBroker::RealtimeStatus() const
+market::CProviderStatus CHQEngine::RealtimeStatus() const
 {
 	return m_mootdx.GetStatus();
 }
 
-market::CProviderStatus CHQBroker::HistoryStatus() const
+market::CProviderStatus CHQEngine::HistoryStatus() const
 {
 	return m_akshare.GetStatus();
 }
 
-bool CHQBroker::IsRecorderOpen() const
+bool CHQEngine::IsRecorderOpen() const
 {
 	return m_recorder.IsOpen();
 }
 
-std::size_t CHQBroker::QuoteCount() const
+std::size_t CHQEngine::QuoteCount() const
 {
 	return m_cache.QuoteCount();
 }
 
-void CHQBroker::SetQuoteHandler(_TyQuoteHandler handler)
+void CHQEngine::SetQuoteHandler(_TyQuoteHandler handler)
 {
 	m_quote_handler = std::move(handler);
 }
 
-void CHQBroker::SetDepthHandler(_TyDepthHandler handler)
+void CHQEngine::SetDepthHandler(_TyDepthHandler handler)
 {
 	m_depth_handler = std::move(handler);
 }

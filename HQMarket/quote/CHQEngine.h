@@ -18,7 +18,7 @@
 #include <optional>
 #include <vector>
 
-class CHQBroker final
+class CHQEngine final
 {
 public:
 	using _TyQuoteHandler = std::function<void(const market::CQuote&, std::uint64_t)>;
@@ -47,7 +47,7 @@ public:
 	static CMarketOverview BuildMarketOverview(const _TyMarketSnapshot& snapshot);
 	std::optional<CMarketOverview> QueryMarketOverview(std::int64_t now) const;
 
-	~CHQBroker();
+	~CHQEngine();
 	bool Initialize(const std::filesystem::path& root);
 	void Stop();
 	bool Subscribe(const std::vector<market::CChannelInfo>& infos);

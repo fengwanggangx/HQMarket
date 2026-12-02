@@ -82,7 +82,7 @@ class CHQRoutingTests
 			excluded.m_kind = kind;
 			snapshot.m_instruments.push_back(excluded);
 		}
-		CHQBroker::CMarketOverview result = CHQBroker::BuildMarketOverview(snapshot);
+		CHQEngine::CMarketOverview result = CHQEngine::BuildMarketOverview(snapshot);
 		Check(result.m_complete && 14 == result.m_expected && 13 == result.m_valid && 1 == result.m_halted, "overview coverage, de-duplication and suspension");
 		Check(9100 == result.m_turnover_cents && 6 == result.m_rising && 6 == result.m_falling && 1 == result.m_flat, "overview turnover and direction");
 		Check(result.m_limits_available && 1 == result.m_limit_up && 1 == result.m_limit_down, "overview uses supplied limits and handles unrestricted stocks");
@@ -91,10 +91,10 @@ class CHQRoutingTests
 			Check(1 == count, "overview distribution boundaries");
 		}
 		snapshot.m_instruments[1].m_limit_down = 0;
-		result = CHQBroker::BuildMarketOverview(snapshot);
+		result = CHQEngine::BuildMarketOverview(snapshot);
 		Check(result.m_complete && !result.m_limits_available, "missing limit prices leave other complete statistics available");
 		snapshot.m_quotes[1].m_exchange_time -= 24 * 60 * 60 * 1000;
-		result = CHQBroker::BuildMarketOverview(snapshot);
+		result = CHQEngine::BuildMarketOverview(snapshot);
 		Check(!result.m_complete && 12 == result.m_valid, "previous trading day quotes do not fill current coverage");
 	}
 
@@ -133,28 +133,28 @@ class CHQRoutingTests
 #else
 		Check(0 == setenv("HQMARKET_ENABLE_MARKET_SCAN", "1", 1), "enable market scan in fixture");
 #endif
-		CHQBroker broker;
-		Check(broker.Initialize(root), "initialize broker from stored overview snapshots");
-		std::optional<CHQBroker::CMarketOverview> complete = broker.QueryMarketOverview(firstDay + 3600000);
+		CHQEngine engine;
+		Check(engine.Initialize(root), "initialize engine from stored overview snapshots");
+		std::optional<CHQEngine::CMarketOverview> complete = engine.QueryMarketOverview(firstDay + 3600000);
 		Check(complete.has_value() && complete->m_complete && complete->m_limits_available && 1 == complete->m_limit_up,
 			"after-hours overview restores the same day's complete round and its limits");
-		std::optional<CHQBroker::CMarketOverview> partial = broker.QueryMarketOverview(firstDay + dayLength);
+		std::optional<CHQEngine::CMarketOverview> partial = engine.QueryMarketOverview(firstDay + dayLength);
 		Check(partial.has_value() && !partial->m_complete && 101 == partial->m_version,
 			"a current partial round takes priority over a historical complete round");
-		std::optional<CHQBroker::CMarketOverview> historical = broker.QueryMarketOverview(firstDay + 2 * dayLength);
+		std::optional<CHQEngine::CMarketOverview> historical = engine.QueryMarketOverview(firstDay + 2 * dayLength);
 		Check(historical.has_value() && historical->m_complete && 100 == historical->m_version,
 			"on a new day without a round the overview restores the last complete round");
-		broker.Stop();
+		engine.Stop();
 		Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen overview fixture");
 		db::_TyDBPtr sqlite = CDBEngine::InstancePtr()->GetDBPtr(db::em_database::sqlite);
 		Check(0 == sqlite->ExecUpdate("DELETE FROM sync_state WHERE dataset = 'market_overview_cn_v1_complete' OR dataset = 'market_snapshot_cn_v2_complete'"), "remove complete rounds from fixture");
 		recorder.Close();
-		CHQBroker partialBroker;
-		Check(partialBroker.Initialize(root), "restore partial-only overview");
-		historical = partialBroker.QueryMarketOverview(firstDay + 2 * dayLength);
+		CHQEngine partialEngine;
+		Check(partialEngine.Initialize(root), "restore partial-only overview");
+		historical = partialEngine.QueryMarketOverview(firstDay + 2 * dayLength);
 		Check(historical.has_value() && !historical->m_complete && 101 == historical->m_version,
 			"before market opens a stored partial overview is available without a complete round");
-		partialBroker.Stop();
+		partialEngine.Stop();
 	}
 
 public:
@@ -263,7 +263,7 @@ public:
 		quote.m_security = quoteSubscription.m_security;
 		quote.m_last_price = 123450;
 		state.m_quote_handler(std::move(quote));
-		Check(2 == state.m_sent.size() && state.m_sent.front().first != state.m_sent.back().first && 0 == state.m_sent.front().second.GetId() && state.m_sent.front().second.GetData().has_quote(), "source quote travels through broker, center and service to both subscribers");
+		Check(2 == state.m_sent.size() && state.m_sent.front().first != state.m_sent.back().first && 0 == state.m_sent.front().second.GetId() && state.m_sent.front().second.GetData().has_quote(), "source quote travels through engine, center and service to both subscribers");
 		Check("1" == state.m_sent.front().second.GetExtraData("sequence"), "quote sequence preserved");
 		state.m_sent.clear();
 		center.OnRequest(Request(1, _TyRequest::MARKET_QUOTE_QUERY, 40));
@@ -386,17 +386,17 @@ public:
 		{
 			db::CConnectParam config("localhost", 0, "root", "", mysqlDatabase, "utf8mb4");
 			Check(0 == CDBEngine::InstanceRef().Initialize(db::em_database::mysql, config), "connect isolated MySQL fixture");
-			CHQBroker broker;
-			Check(broker.Initialize(root), "load MySQL security publications");
-			std::vector<market::CInstrument> securities = broker.QueryInstruments();
+			CHQEngine engine;
+			Check(engine.Initialize(root), "load MySQL security publications");
+			std::vector<market::CInstrument> securities = engine.QueryInstruments();
 			Check(2 == securities.size() && "000001" == securities.front().m_security.m_code, "load published security names and codes");
-			std::vector<market::CSector> sectors = broker.QuerySectors(market::SectorType::industry);
+			std::vector<market::CSector> sectors = engine.QuerySectors(market::SectorType::industry);
 			Check(1 == sectors.size() && "801010" == sectors.front().m_code, "load published Shenwan industry");
-			market::CSectorConstituents members = broker.QuerySectorConstituents(market::SectorType::industry, "801010");
+			market::CSectorConstituents members = engine.QuerySectorConstituents(market::SectorType::industry, "801010");
 			Check(1 == members.m_securities.size() && "000001" == members.m_securities.front().m_security.m_code, "load published industry membership");
-			Check(0 == CDBEngine::InstanceRef().Close(db::em_database::mysql) && 2 == broker.QueryInstruments().size(),
+			Check(0 == CDBEngine::InstanceRef().Close(db::em_database::mysql) && 2 == engine.QueryInstruments().size(),
 				"retain published instruments after MySQL disconnect");
-			broker.Stop();
+			engine.Stop();
 		}
 		CDBEngine::InstanceRef().Close();
 	}

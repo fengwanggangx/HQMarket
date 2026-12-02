@@ -1,4 +1,4 @@
-// Offline boundaries: the real center, service, broker, cache and SQLite recorder are linked.
+// Offline boundaries: the real center, service, engine, cache and SQLite recorder are linked.
 // No TCP connections, Python interpreter or external market data are started by this executable.
 #include "HQTestBoundaries.h"
 #include "../../network/CHttpServer.h"
