@@ -495,7 +495,8 @@ namespace provider
 		if (nullptr == scan)
 		{
 			std::int64_t duration = std::chrono::duration_cast<std::chrono::milliseconds>(
-				std::chrono::steady_clock::now() - started).count();
+				std::chrono::steady_clock::now() - started)
+										.count();
 			std::lock_guard<std::mutex> lock(m_state_mutex);
 			m_request_durations[m_duration_cursor] = duration;
 			m_duration_cursor = (m_duration_cursor + 1) % m_request_durations.size();

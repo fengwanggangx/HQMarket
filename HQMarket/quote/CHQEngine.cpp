@@ -170,18 +170,19 @@ namespace
 	std::string FmtSecurityCacheSql(const std::string& today)
 	{
 		// Read all inputs for the current directory in one InnoDB consistent read.
-		return
-			"SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status,"
-			"0,s.board,CAST(s.listed_on AS CHAR),CAST(s.delisted_on AS CHAR) "
-			"FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" + today +
-			" WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")"
-			" UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,NULL"
-			" FROM industry_dic WHERE scheme='sw' AND level=1"
-			" UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
-			"CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
-			" FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code"
-			" WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" + today +
-			" AND (r.effective_to IS NULL OR r.effective_to>" + today + ") ORDER BY 1,2,3,4,13,14";
+		return "SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status,"
+			   "0,s.board,CAST(s.listed_on AS CHAR),CAST(s.delisted_on AS CHAR) "
+			   "FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" +
+			   today +
+			   " WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")"
+																																   " UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,NULL"
+																																   " FROM industry_dic WHERE scheme='sw' AND level=1"
+																																   " UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
+																																   "CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
+																																   " FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code"
+																																   " WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" +
+			   today +
+			   " AND (r.effective_to IS NULL OR r.effective_to>" + today + ") ORDER BY 1,2,3,4,13,14";
 	}
 
 	using _TySecurityFields = CHQEngine::_TySecurityFields;
@@ -620,7 +621,8 @@ CHQEngine::SecurityWriteResult CHQEngine::ApplySecurityChanges(const std::vector
 	}
 	CSecurityTransaction transaction{ *database };
 	std::string now = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
-		std::chrono::system_clock::now().time_since_epoch()).count());
+		std::chrono::system_clock::now().time_since_epoch())
+			.count());
 	bool changed = false;
 	for (const CSecurityChange* change : ordered)
 	{
@@ -784,14 +786,14 @@ bool CHQEngine::PublishSecurityCache(std::unique_ptr<CSecurityCache> cache, bool
 			return false;
 		}
 		scanChanged = nullptr == m_security_cache || cache->m_date != m_security_cache->m_date ||
-			!std::ranges::equal(cache->m_security_infos, m_security_cache->m_security_infos,
-				[](const market::CSecurityInfo& left, const market::CSecurityInfo& right)
-				{
-					return left.m_security == right.m_security && left.m_name == right.m_name && left.m_kind == right.m_kind &&
-						left.m_status == right.m_status && left.m_reference_pre_close == right.m_reference_pre_close &&
-						left.m_limit_up == right.m_limit_up && left.m_limit_down == right.m_limit_down &&
-						left.m_no_price_limit == right.m_no_price_limit;
-				});
+					  !std::ranges::equal(cache->m_security_infos, m_security_cache->m_security_infos,
+						  [](const market::CSecurityInfo& left, const market::CSecurityInfo& right)
+		{
+			return left.m_security == right.m_security && left.m_name == right.m_name && left.m_kind == right.m_kind &&
+				   left.m_status == right.m_status && left.m_reference_pre_close == right.m_reference_pre_close &&
+				   left.m_limit_up == right.m_limit_up && left.m_limit_down == right.m_limit_down &&
+				   left.m_no_price_limit == right.m_no_price_limit;
+		});
 	}
 	std::unordered_map<market::CSecurity, std::size_t, market::CSecurityHash> positions;
 	for (std::size_t index = 0; index < cache->m_security_infos.size(); ++index)
@@ -971,10 +973,10 @@ void CHQEngine::Stop()
 		m_security_cache.reset();
 		m_industry_prices.clear();
 	}
-	std::lock_guard<std::mutex> fetchLock(m_mtx_historyfetch);
+	std::lock_guard<std::mutex> fetchLock(m_history_fetch_mutex);
 	m_akshare.Stop();
-	std::lock_guard<std::mutex> lock(m_mtx_history);
-	m_historyRefreshes.clear();
+	std::lock_guard<std::mutex> lock(m_history_mutex);
+	m_history_refreshes.clear();
 	m_recorder.Close();
 }
 
@@ -1006,15 +1008,15 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 	}
 	auto isFresh = [this, &key]()
 	{
-		std::lock_guard<std::mutex> lock(m_mtx_history);
-		auto refreshed = m_historyRefreshes.find(key);
-		return m_historyRefreshes.end() != refreshed && std::chrono::steady_clock::now() < refreshed->second;
+		std::lock_guard<std::mutex> lock(m_history_mutex);
+		const auto mIter = m_history_refreshes.find(key);
+		return m_history_refreshes.end() != mIter && std::chrono::steady_clock::now() < mIter->second;
 	};
 	if (isFresh())
 	{
 		return m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
 	}
-	std::lock_guard<std::mutex> fetchLock(m_mtx_historyfetch);
+	std::lock_guard<std::mutex> fetchLock(m_history_fetch_mutex);
 	std::vector<market::CBar> bars = m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
 	if (isFresh())
 	{
@@ -1030,10 +1032,10 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 		}
 		for (market::CBar& bar : providerBars)
 		{
-			auto previous = mergedBars.find(bar.m_begin_time);
-			if (!bar.m_hasTurnover && mergedBars.end() != previous)
+			const auto mIter = mergedBars.find(bar.m_begin_time);
+			if (!bar.m_hasTurnover && mergedBars.end() != mIter)
 			{
-				bar.m_turnover = previous->second.m_turnover;
+				bar.m_turnover = mIter->second.m_turnover;
 			}
 			mergedBars.insert_or_assign(bar.m_begin_time, bar);
 		}
@@ -1050,16 +1052,16 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			}
 			if (primary)
 			{
-				std::lock_guard<std::mutex> lock(m_mtx_history);
-				if (1024 <= m_historyRefreshes.size())
+				std::lock_guard<std::mutex> lock(m_history_mutex);
+				if (1024 <= m_history_refreshes.size())
 				{
-					m_historyRefreshes.clear();
+					m_history_refreshes.clear();
 				}
 				std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
 					std::chrono::system_clock::now().time_since_epoch())
 										 .count();
-				auto ttl = nEndTime < nowMs - 86400000 ? std::chrono::seconds(300) : std::chrono::seconds(5);
-				m_historyRefreshes.insert_or_assign(std::move(key), std::chrono::steady_clock::now() + ttl);
+				std::chrono::seconds ttl = nEndTime < nowMs - 86400000 ? std::chrono::seconds(300) : std::chrono::seconds(5);
+				m_history_refreshes.insert_or_assign(std::move(key), std::chrono::steady_clock::now() + ttl);
 			}
 		}
 		bars.clear();

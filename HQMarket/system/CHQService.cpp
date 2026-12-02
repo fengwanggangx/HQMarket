@@ -247,7 +247,7 @@ bool CHQService::OnRequest(const CRequest& req)
 
 void CHQService::HandleClientDisconnected(net::_TyConnectionId id)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_mtx_subscriptions);
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
 	std::vector<market::CChannelInfo> removed = m_subscriptions.RemoveClient(id);
 	if (!removed.empty())
 	{
@@ -309,7 +309,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 		SendError(id, req, 1003, "invalid security or unsupported subscription channel");
 		return false;
 	}
-	std::lock_guard<std::recursive_mutex> lock(m_mtx_subscriptions);
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
 	std::vector<market::CChannelInfo> changed = bSubscribe ? m_subscriptions.Subscribe(id, requested) : m_subscriptions.Unsubscribe(id, requested);
 	if (!changed.empty())
 	{
@@ -584,7 +584,7 @@ void CHQService::OnQuote(const market::CQuote& quote, std::uint64_t nSequence)
 	request.SetType(_TyRequest::MARKET_QUOTE_PUSH);
 	SetData(request, quoteData, 0, nSequence);
 	market::CChannelInfo subscription{ quote.m_security, market::Channel::quote };
-	std::lock_guard<std::recursive_mutex> lock(m_mtx_subscriptions);
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
 	if (m_broadcastHandler)
 	{
 		m_broadcastHandler(m_subscriptions.GetSubscriberIds(subscription), request);
@@ -620,7 +620,7 @@ void CHQService::OnDepth(market::CDepth&& depth)
 	request.SetType(_TyRequest::MARKET_DEPTH_PUSH);
 	SetData(request, depthData, 0, nSequence);
 	market::CChannelInfo subscription{ depth.m_security, market::Channel::depth };
-	std::lock_guard<std::recursive_mutex> lock(m_mtx_subscriptions);
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
 	if (m_broadcastHandler)
 	{
 		m_broadcastHandler(m_subscriptions.GetSubscriberIds(subscription), request);

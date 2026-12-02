@@ -37,7 +37,7 @@ public:
 			if constexpr (IsContainer<_Ty>)
 			{
 				{
-					std::unique_lock<std::shared_mutex> lock(m_smtx_data);
+					std::unique_lock<std::shared_mutex> lock(m_data_mutex);
 					m_cache.reserve(m_cache.size() + data.size());
 					m_cache.insert(m_cache.end(), std::make_move_iterator(data.begin()),
 						std::make_move_iterator(data.end()));
@@ -45,7 +45,7 @@ public:
 			}
 			else
 			{
-				std::unique_lock<std::shared_mutex> lock(m_smtx_data);
+				std::unique_lock<std::shared_mutex> lock(m_data_mutex);
 				m_cache.emplace_back(std::move(data));
 			}
 			m_tasks.emplace_back(ThreadPoolPtr->PushTask(task_priority::em_normal, 0, [this]()
@@ -61,7 +61,7 @@ public:
 
 	void RegisterHandler(_TyHandler&& fun)
 	{
-		std::unique_lock<std::shared_mutex> lock(m_smtx_handler);
+		std::unique_lock<std::shared_mutex> lock(m_handler_mutex);
 		m_handler.emplace_back(std::forward<_TyHandler>(fun));
 	}
 
@@ -85,7 +85,7 @@ public:
 
 	void ClearHandlers()
 	{
-		std::unique_lock<std::shared_mutex> lock(m_smtx_handler);
+		std::unique_lock<std::shared_mutex> lock(m_handler_mutex);
 		m_handler.clear();
 	}
 
@@ -103,7 +103,7 @@ private:
 	{
 		_TyDataContainer data;
 		{
-			std::unique_lock<std::shared_mutex> lock(m_smtx_data);
+			std::unique_lock<std::shared_mutex> lock(m_data_mutex);
 			data.swap(m_cache);
 		}
 
@@ -115,7 +115,7 @@ private:
 		int ret = 1;
 		if constexpr (IsContainer<_Ty>)
 		{
-			std::shared_lock<std::shared_mutex> lock(m_smtx_handler);
+			std::shared_lock<std::shared_mutex> lock(m_handler_mutex);
 			std::size_t sz = data.size();
 			for (std::size_t i = 0; i < sz; ++i)
 			{
@@ -148,10 +148,10 @@ private:
 	}
 
 private:
-	std::shared_mutex m_smtx_data;
+	std::shared_mutex m_data_mutex;
 	_TyDataContainer m_cache;
 
-	std::shared_mutex m_smtx_handler;
+	std::shared_mutex m_handler_mutex;
 	std::vector<_TyHandler> m_handler;
 
 	std::mutex m_tasks_mutex;

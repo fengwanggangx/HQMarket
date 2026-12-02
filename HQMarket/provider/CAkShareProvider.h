@@ -31,7 +31,7 @@ namespace provider
 
 	private:
 		mutable std::mutex m_state_mutex;
-		mutable std::mutex m_mtx_status;
+		mutable std::mutex m_status_mutex;
 		market::CProviderStatus m_status;
 		void SetStatus(market::CProviderStatus status);
 		void* m_provider{ nullptr };

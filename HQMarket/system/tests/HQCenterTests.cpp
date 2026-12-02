@@ -210,9 +210,7 @@ public:
 			Check(restored.has_value() && 1 == restored->m_quotes.size() && 18000 == restored->m_quotes.front().m_pre_close,
 				"snapshot restores the reference previous close used by rankings");
 			std::optional<CHQRecorder::CMarketSnapshot> restoredHongKong = recorder.LoadMarketSnapshot(true);
-			Check(restoredHongKong.has_value() && 1 == restoredHongKong->m_security_infos.size()
-				&& market::SecurityKind::hkStock == restoredHongKong->m_security_infos.front().m_kind
-				&& "halted" == restoredHongKong->m_security_infos.front().m_status, "snapshot restores stock classification and halt status");
+			Check(restoredHongKong.has_value() && 1 == restoredHongKong->m_security_infos.size() && market::SecurityKind::hkStock == restoredHongKong->m_security_infos.front().m_kind && "halted" == restoredHongKong->m_security_infos.front().m_status, "snapshot restores stock classification and halt status");
 			Check(restoredHongKong.has_value() && 43 == restoredHongKong->m_version && 1 == restoredHongKong->m_quotes.size() && market::Exchange::hkex == restoredHongKong->m_quotes.front().m_security.m_market,
 				"Hong Kong snapshot restores separately from the mainland snapshot");
 			Check(restored.has_value() && restored->m_directory_verified && 42 == restored->m_version && 1 == restored->m_quotes.size() && quote.m_source == restored->m_quotes.front().m_source && quote.m_last_price == restored->m_quotes.front().m_last_price,
@@ -278,8 +276,7 @@ public:
 		Check(snapshotRequest.Deserialize(snapshotQuery.SerializeAsString()), "decode typed market snapshot request");
 		snapshotRequest.SetConnectionId(1);
 		center.OnRequest(snapshotRequest);
-		Check(1 == state.m_sent.size() && 140 == state.m_sent.back().second.GetId()
-			&& "preparing" == state.m_sent.back().second.GetData().market_snapshot_page().status(),
+		Check(1 == state.m_sent.size() && 140 == state.m_sent.back().second.GetId() && "preparing" == state.m_sent.back().second.GetData().market_snapshot_page().status(),
 			"typed market snapshot request routes through the center and returns a typed page");
 		state.m_sent.clear();
 		center.OnRequest(Request(1, _TyRequest::MARKET_SUBSCRIBE, 41));
@@ -368,8 +365,7 @@ public:
 		Check(std::string::npos != response->m_body.find("\"status\":\"ok\""), "HTTP health reflects provider state");
 		response = Http(std::bind_front(&CHQCenter::OnMetricsRequest, &center));
 		Check(std::string::npos != response->m_body.find("hqmarket_clients 123"), "network metric supplied by center");
-		Check(std::string::npos != response->m_body.find("hqmarket_snapshot_available{market=\"CN\"}")
-			&& std::string::npos != response->m_body.find("hqmarket_snapshot_available{market=\"HK\"}"),
+		Check(std::string::npos != response->m_body.find("hqmarket_snapshot_available{market=\"CN\"}") && std::string::npos != response->m_body.find("hqmarket_snapshot_available{market=\"HK\"}"),
 			"snapshot availability metrics distinguish mainland and Hong Kong markets");
 
 		service.Stop();

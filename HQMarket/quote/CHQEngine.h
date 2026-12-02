@@ -134,9 +134,9 @@ private:
 	std::array<std::optional<_TyMarketSnapshot>, 2> m_complete_snapshots;
 	std::optional<CMarketOverview> m_market_overview;
 	std::optional<CMarketOverview> m_complete_market_overview;
-	std::mutex m_mtx_history;
-	std::mutex m_mtx_historyfetch;
-	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_historyRefreshes;
+	std::mutex m_history_mutex;
+	std::mutex m_history_fetch_mutex;
+	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_history_refreshes;
 	_TyQuoteHandler m_quote_handler;
 	_TyDepthHandler m_depth_handler;
 };

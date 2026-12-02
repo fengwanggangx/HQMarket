@@ -56,7 +56,7 @@ private:
 
 	CHQEngine m_engine;
 	// Sending can synchronously report a disconnect back to this service.
-	std::recursive_mutex m_mtx_subscriptions;
+	std::recursive_mutex m_subscriptions_mutex;
 	CSubscriptionMgr m_subscriptions;
 	std::atomic_uint64_t m_depth_sequence{ 0 };
 	_TyReplyHandler m_handler_reply;

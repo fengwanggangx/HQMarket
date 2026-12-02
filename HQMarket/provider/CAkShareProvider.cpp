@@ -464,12 +464,12 @@ namespace provider
 	}
 	void CAkShareProvider::SetStatus(market::CProviderStatus status)
 	{
-		std::lock_guard<std::mutex> lck(m_mtx_status);
+		std::lock_guard<std::mutex> lck(m_status_mutex);
 		m_status = std::move(status);
 	}
 	market::CProviderStatus CAkShareProvider::GetStatus() const
 	{
-		std::lock_guard<std::mutex> lck(m_mtx_status);
+		std::lock_guard<std::mutex> lck(m_status_mutex);
 		return m_status;
 	}
 	void CAkShareProvider::SetQuoteHandler(_TyQuoteHandler)
