@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import time
 
@@ -121,14 +122,13 @@ def daily(cursor, args, key, now):
     before = index(fetch(cursor, "SELECT code,market,trading_day,trading_status,reference_pre_close,"
                          "limit_status,limit_up,limit_down FROM security_daily_status WHERE trading_day=%s",
                          (args.date,)), 3)
-    print(changes(before, after))
+    merged = before | after
+    print(changes(before, merged))
     if now is not None:
-        for security in before.keys() - after.keys():
-            cursor.execute("DELETE FROM security_daily_status WHERE code=%s AND market=%s AND trading_day=%s", security)
         write_rows(cursor, "security_daily_status",
                    "code market trading_day trading_status reference_pre_close limit_status limit_up limit_down",
                    before, after, now)
-    return after
+    return merged
 
 
 def industry(cursor, args, key, now):
@@ -199,7 +199,7 @@ def industry(cursor, args, key, now):
     return definitions, relations
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("directory", "daily", "industry"))
     parser.add_argument("file")
@@ -209,16 +209,23 @@ def main():
     parser.add_argument("--table", choices=("industry_dic", "security_industry"),
                         help="import only this table in industry mode; file is that table's CSV")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--request-open-scan", action="store_true")
     for option in ("host", "port", "user", "database"):
         parser.add_argument(f"--{option}", default=os.environ.get(f"HQMARKET_MYSQL_{option.upper()}"))
     parser.add_argument("--unix-socket", default=os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.mode == "daily":
+        dated = re.fullmatch(r"security_daily_status_(\d{8})\.csv", Path(args.file).name)
+        if dated and date(dated[1]) != args.date:
+            parser.error("daily CSV date does not match --date")
     if not args.user or not args.database:
         parser.error("user and database are required")
     if args.table and (args.mode != "industry" or args.members):
         parser.error("--table requires industry mode and cannot be combined with --members")
     if args.mode == "industry" and (not args.scheme or not (args.table or args.members)):
         parser.error("industry requires --scheme and either --members or --table")
+    if args.request_open_scan and (args.mode != "daily" or args.dry_run):
+        parser.error("--request-open-scan requires daily mode and cannot be combined with --dry-run")
     import mysql.connector
 
     conn = mysql.connector.connect(host=args.host or "localhost", port=int(args.port or 3306),
@@ -237,6 +244,13 @@ def main():
                           (dataset,))
         if published and published[0][1] > args.date:
             raise ValueError("publication date would move backwards")
+
+        if args.request_open_scan:
+            cursor.execute("INSERT IGNORE INTO security_publication VALUES (%s,%s,%s,%s,%s)",
+                           (f"daily-open-scan:{args.date:%Y%m%d}", 1, args.date,
+                            hashlib.sha256(b"").hexdigest(), time.time_ns() // 1_000_000))
+            conn.commit()
+            return
 
         def dictionary(table):
             return dict(fetch(cursor, f"SELECT short_code,code FROM {table}"))
@@ -263,9 +277,8 @@ def main():
         canonical = json.dumps([args.date, [sorted(group.items()) for group in groups]],
                                default=str, ensure_ascii=False)
         digest = hashlib.sha256(canonical.encode()).hexdigest()
-        if published and published[0][2] == digest:
-            print(f"unchanged version {published[0][0]}")
-        elif not args.dry_run:
+        unchanged = published and published[0][2] == digest
+        if not unchanged and not args.dry_run:
             now = time.time_ns() // 1_000_000
             publish(now)
             version = published[0][0] + 1 if published else 1
@@ -273,7 +286,16 @@ def main():
                            "ON DUPLICATE KEY UPDATE version=VALUES(version),effective_date=VALUES(effective_date),"
                            "content_hash=VALUES(content_hash),published_at=VALUES(published_at)",
                            (dataset, version, args.date, digest, now))
+        if not args.dry_run:
+            if args.mode == "daily":
+                cursor.execute("INSERT INTO security_publication VALUES (%s,%s,%s,%s,%s) "
+                               "ON DUPLICATE KEY UPDATE version=version+1,published_at=VALUES(published_at)",
+                               (f"daily-scan:{args.date:%Y%m%d}", 1, args.date, digest,
+                                time.time_ns() // 1_000_000))
             conn.commit()
+        if unchanged:
+            print(f"unchanged version {published[0][0]}")
+        elif not args.dry_run:
             print(f"published {dataset} version {version}")
     finally:
         conn.rollback()

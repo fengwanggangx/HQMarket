@@ -169,20 +169,24 @@ namespace
 
 	std::string FmtSecurityCacheSql(const std::string& today)
 	{
-		// Read all inputs for the current directory in one InnoDB consistent read.
-		return "SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status,"
-			   "0,s.board,CAST(s.listed_on AS CHAR),CAST(s.delisted_on AS CHAR) "
-			   "FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" +
-			   today +
-			   " WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")"
-																   " UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,index_code"
-																																   " FROM industry_dic WHERE scheme='sw' AND level=1"
-																																   " UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
-																																   "CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
-																																   " FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code"
-																																   " WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" +
-			   today +
-			   " AND (r.effective_to IS NULL OR r.effective_to>" + today + ") ORDER BY 1,2,3,4,13,14";
+		// Read directory and scan requests in the same InnoDB snapshot.
+		std::string sql = "SELECT 1,s.code,s.market,s.name,s.kind,d.trading_status,d.reference_pre_close,d.limit_up,d.limit_down,d.limit_status,"
+						  "0,s.board,CAST(s.listed_on AS CHAR),CAST(s.delisted_on AS CHAR) "
+						  "FROM security s LEFT JOIN security_daily_status d ON d.code=s.code AND d.market=s.market AND d.trading_day=" +
+						  today;
+		sql += " WHERE (s.listed_on IS NULL OR s.listed_on<=" + today + ") AND (s.delisted_on IS NULL OR s.delisted_on>" + today + ")";
+		sql += " UNION ALL SELECT 2,code,0,name,0,NULL,NULL,NULL,NULL,NULL,updated_at,level,parent_code,index_code"
+			   " FROM industry_dic WHERE scheme='sw' AND level=1";
+		sql += " UNION ALL SELECT 3,r.code,r.market,r.industry_code,0,NULL,NULL,NULL,NULL,NULL,r.updated_at,NULL,"
+			   "CAST(r.effective_from AS CHAR),CAST(r.effective_to AS CHAR)"
+			   " FROM security_industry r JOIN industry_dic i ON i.scheme=r.scheme AND i.code=r.industry_code"
+			   " WHERE r.scheme='sw' AND i.level=1 AND r.effective_from<=" +
+			   today;
+		sql += " AND (r.effective_to IS NULL OR r.effective_to>" + today + ")";
+		sql += " UNION ALL SELECT 4,'',0,'',0,NULL,NULL,NULL,NULL,NULL,CAST(COALESCE(SUM(version),0) AS SIGNED),NULL,NULL,NULL"
+			   " FROM security_publication WHERE dataset IN ('daily-scan:" +
+			   today + "','daily-open-scan:" + today + "')";
+		return sql + " ORDER BY 1,2,3,4,13,14";
 	}
 
 	using _TySecurityFields = CHQEngine::_TySecurityFields;
@@ -347,6 +351,7 @@ namespace
 struct CSecurityCache
 {
 	std::string m_date;
+	std::int64_t m_scan_revision{ 0 };
 	db::CQueryTable::_TyRows m_rows;
 	std::vector<market::CSecurityInfo> m_security_infos;
 	std::vector<market::CSector> m_sectors;
@@ -702,6 +707,11 @@ std::unique_ptr<CSecurityCache> CHQEngine::LoadSecurityCache(db::IDataBase& data
 		{
 			return nullptr;
 		}
+		if (4 == tag)
+		{
+			cache->m_scan_revision = updatedAt;
+			continue;
+		}
 		industryTime = std::max(industryTime, updatedAt);
 		if (2 == tag)
 		{
@@ -782,11 +792,19 @@ bool CHQEngine::PublishSecurityCache(std::unique_ptr<CSecurityCache> cache, bool
 {
 	{
 		std::shared_lock<std::shared_mutex> lock(m_security_cache_mutex);
+		scanChanged = nullptr == m_security_cache || cache->m_date != m_security_cache->m_date ||
+					  cache->m_scan_revision != m_security_cache->m_scan_revision;
 		if (nullptr != m_security_cache && cache->m_date == m_security_cache->m_date && cache->m_rows == m_security_cache->m_rows)
 		{
+			lock.unlock();
+			if (scanChanged)
+			{
+				std::unique_lock<std::shared_mutex> writeLock(m_security_cache_mutex);
+				m_security_cache->m_scan_revision = cache->m_scan_revision;
+			}
 			return false;
 		}
-		scanChanged = nullptr == m_security_cache || cache->m_date != m_security_cache->m_date ||
+		scanChanged = scanChanged ||
 					  !std::ranges::equal(cache->m_security_infos, m_security_cache->m_security_infos,
 						  [](const market::CSecurityInfo& left, const market::CSecurityInfo& right)
 		{

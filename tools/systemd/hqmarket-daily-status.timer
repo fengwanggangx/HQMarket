@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh HQMarket daily security status on weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:15/5:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 10..14:00/5:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 15:00,05:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -98,7 +98,7 @@ ctest --test-dir build-routing --output-on-failure
 
 Debug 和 Release 的建库 SQL 会初始化 MySQL 证券表及固定代码字典。SQLite 继续保存 K 线缓存和行情快照。运行导入器需要 Python 和 `mysql-connector-python`。通过环境变量提供 `HQMARKET_MYSQL_HOST`、`HQMARKET_MYSQL_PORT`、`HQMARKET_MYSQL_USER`、`HQMARKET_MYSQL_DATABASE` 和 `HQMARKET_MYSQL_PASSWORD`。导入账户须能读写证券表和发布表。
 
-`tools/security_examples` 的四个文件是格式示例。正式发布请替换为已核验的完整名录、每日状态和行业数据。在隔离数据库可使用示例完成导入演练。
+`tools/security_examples` 提供各数据集与自动生成模板的格式示例。正式发布请替换为已核验的完整名录、每日状态和行业数据。在隔离数据库可使用示例完成导入演练。
 
 ```sh
 python tools/import_security.py directory security.csv --date 20261201 --dry-run
@@ -118,4 +118,35 @@ python tools/import_security.py industry security_industry.csv --table security_
 ```
 
 
-先发布目录，再发布每日状态和行业。确认预检输出后去掉 `--dry-run` 以提交。日期使用北京时间的 `YYYYMMDD`。价格列填写十进制价格，最多四位小数，导入器转为定点整数。单日状态文件为当日完整输入，缺行视为未知。同一行业体系按生效日发布完整成员集。行业定义需要保留历史代码。HQMarket 每五分钟读取业务表。直接修改已提交的业务数据后，下一次成功刷新即生效。内部 C++ 批量修改接口按字段校验预期旧值，只将实际变化写入 MySQL，提交后更新内存。证券档案、每日状态和行业归属可通过该接口修改，行业字典由导入器维护。
+先发布目录，再发布每日状态和行业。确认预检输出后去掉 `--dry-run` 以提交。日期使用北京时间的 `YYYYMMDD`。价格列填写十进制价格，最多四位小数，导入器转为定点整数。每日状态按证券和交易日增量导入，文件缺席的已有记录保留。同一行业体系按生效日发布完整成员集。行业定义需要保留历史代码。HQMarket 每五分钟读取业务表。直接修改已提交的业务数据后，下一次成功刷新即生效。内部 C++ 批量修改接口按字段校验预期旧值，只将实际变化写入 MySQL，提交后更新内存。证券档案、每日状态和行业归属可通过该接口修改，行业字典由导入器维护。
+
+
+### 自动发布每日状态
+
+将首份七列日状态文件按实际交易日命名，例如 `/root/csv/security_daily_status_20261202.csv`。
+每次自动生成从输出目录选取早于当天的最新日期文件，复用证券和人工维护的状态。有限价的证券尝试用前一份文件的参考昨收和上下限验证固定比例，只有按 0.01 元变动单位唯一复算成功才采用该比例，并用当日参考昨收重算价格。
+无法确认的限价状态为 `unknown`。如果有新证券或当日规则变动，运行发布脚本时可传入 `--rules` 指定规则覆盖文件，
+格式参见 `tools/security_examples/security_daily_status_template.csv`。
+自动脚本复用现有 MooTDX 适配器的腾讯行情后备接入，只有交易所时间属于当天且参考昨收有效的报价才参与计算。
+日期文件中的交易状态由人工维护，录入 `normal`、`halted` 或 `unknown`。
+
+在对应行情服务器原项目目录安装 `tools/systemd` 下的两个单元，确认 `/usr/bin/python3` 可以导入
+`mysql.connector`。如果依赖单独安装，通过 `/etc/sysconfig/hqmarket-daily-status` 设置 `PYTHONPATH`。
+导入账户来自 `exec/release/ini/system.ini` 的 `[MySQL]`，单元需有模板、输出目录和配置文件访问权限。
+用 `systemctl daemon-reload` 加载后启用 `hqmarket-daily-status.timer`，用
+`journalctl -u hqmarket-daily-status.service` 查看生成与缺失数量。
+
+每天的输出位于 `/root/csv/security_daily_status_YYYYMMDD.csv`。修改当天的日期文件后，用同一个发布入口重导，避免与自动任务并发：
+
+```sh
+python3 tools/publish_daily_status.py --exec-dir exec/release \
+  --output /root/csv \
+  --import-only 20261203
+```
+
+自动任务保存隐藏的同日发布状态文件，记录已处理规则、开盘扫描请求和待入库内容。任务异常退出后会继续发布完整的待处理文件。
+编辑待发布文件后请用上述入口显式重导。HQMarket 重启后直接加载 MySQL 中已提交的当日数据。
+
+每次正式导入每日状态都会在同一事务记录一次全市场扫描请求，包括内容相同的重导。
+定时任务在北京时间 09:30 后另请求一次开盘扫描，不改写每日状态。
+HQMarket 刷新目录缓存后，在下一轮全市场扫描使用新配置。扫描仍受交易时段和 `allmarket_scan` 配置控制。

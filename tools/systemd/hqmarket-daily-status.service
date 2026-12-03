@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish HQMarket daily security status
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/projects/HQMarket
+EnvironmentFile=-/etc/sysconfig/hqmarket-daily-status
+ExecStart=/usr/bin/python3 /root/projects/HQMarket/tools/publish_daily_status.py --exec-dir /root/projects/HQMarket/exec/release --output /root/csv
+TimeoutStartSec=10min
+UMask=0077

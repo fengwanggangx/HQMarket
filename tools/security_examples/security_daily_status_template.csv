@@ -1,0 +1,2 @@
+code,market,trading_status,limit_status,up_rate,down_rate,tick_size
+000001,SZSE,normal,limited,0.10,0.10,0.01

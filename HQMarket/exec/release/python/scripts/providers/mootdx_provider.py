@@ -184,6 +184,10 @@ class MooTdxProvider:
                 rows.append(row)
         return rows
 
+    def dated_mainland_quotes(self, instruments: list[dict]) -> list[dict]:
+        """Use the mainland fallback feed, which exposes an exchange timestamp."""
+        return self._tencent_quotes(instruments)
+
     def _tencent_quotes(self, instruments: list[dict]) -> list[dict]:
         if self._tencent_tls is None:
             context = ssl.create_default_context()
