@@ -124,11 +124,14 @@ def daily(cursor, args, key, now):
                          (args.date,)), 3)
     merged = before | after
     print(changes(before, merged))
+    missing = len(active - {key[:2] for key in merged}) if args.startup_check else 0
+    if args.startup_check and now is None:
+        print(f"daily status missing after merge: {missing}")
     if now is not None:
         write_rows(cursor, "security_daily_status",
                    "code market trading_day trading_status reference_pre_close limit_status limit_up limit_down",
                    before, after, now)
-    return merged
+    return merged, before != merged, missing
 
 
 def industry(cursor, args, key, now):
@@ -199,6 +202,14 @@ def industry(cursor, args, key, now):
     return definitions, relations
 
 
+def connect_mysql(host, port, user, database, password, unix_socket=None):
+    import mysql.connector
+
+    return mysql.connector.connect(host=host or "localhost", port=int(port or 3306),
+                                   user=user, database=database, unix_socket=unix_socket, use_pure=True,
+                                   password=password, connection_timeout=10)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("directory", "daily", "industry"))
@@ -209,7 +220,9 @@ def main(argv=None):
     parser.add_argument("--table", choices=("industry_dic", "security_industry"),
                         help="import only this table in industry mode; file is that table's CSV")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--request-open-scan", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--request-open-scan", action="store_true")
+    mode.add_argument("--startup-check", action="store_true")
     for option in ("host", "port", "user", "database"):
         parser.add_argument(f"--{option}", default=os.environ.get(f"HQMARKET_MYSQL_{option.upper()}"))
     parser.add_argument("--unix-socket", default=os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET"))
@@ -226,11 +239,10 @@ def main(argv=None):
         parser.error("industry requires --scheme and either --members or --table")
     if args.request_open_scan and (args.mode != "daily" or args.dry_run):
         parser.error("--request-open-scan requires daily mode and cannot be combined with --dry-run")
-    import mysql.connector
-
-    conn = mysql.connector.connect(host=args.host or "localhost", port=int(args.port or 3306),
-                                   user=args.user, database=args.database, unix_socket=args.unix_socket, use_pure=True,
-                                   password=os.environ.get("HQMARKET_MYSQL_PASSWORD", ""))
+    if args.startup_check and (args.mode != "daily" or args.dry_run):
+        parser.error("--startup-check requires daily mode and cannot be combined with --dry-run")
+    conn = connect_mysql(args.host, args.port, args.user, args.database,
+                         os.environ.get("HQMARKET_MYSQL_PASSWORD", ""), args.unix_socket)
     try:
         cursor = conn.cursor(buffered=True)
         lock = hashlib.sha256(f"HQMarket:{args.database}:security".encode()).hexdigest()
@@ -273,11 +285,18 @@ def main(argv=None):
             return industry(cursor, args, key, now)
 
         preview = publish(None)
+        daily_changed = False
+        missing = 0
+        if args.mode == "daily":
+            preview, daily_changed, missing = preview
+            if args.startup_check and not daily_changed:
+                print("daily status already matches CSV")
+                return missing
         groups = preview if isinstance(preview, tuple) else (preview,)
         canonical = json.dumps([args.date, [sorted(group.items()) for group in groups]],
                                default=str, ensure_ascii=False)
         digest = hashlib.sha256(canonical.encode()).hexdigest()
-        unchanged = published and published[0][2] == digest
+        unchanged = published and published[0][2] == digest and not daily_changed
         if not unchanged and not args.dry_run:
             now = time.time_ns() // 1_000_000
             publish(now)
@@ -297,6 +316,7 @@ def main(argv=None):
             print(f"unchanged version {published[0][0]}")
         elif not args.dry_run:
             print(f"published {dataset} version {version}")
+        return missing
     finally:
         conn.rollback()
         conn.close()

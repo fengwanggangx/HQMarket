@@ -4,6 +4,7 @@
 #include "../database/CDBEngine.h"
 #include "../database/IDataBase.h"
 #include "../ini/CINIHandler.h"
+#include "../log/CLogger.h"
 #include "../network/CHttpServer.h"
 #include "../network/CTcpServer.h"
 #include "../python/CPythonRuntime.h"
@@ -105,6 +106,16 @@ bool CBootLoader::Initialize()
 		m_error_code = 8;
 		m_last_error = "Failed to execute sql/table_init.sql";
 		return false;
+	}
+
+	// Run the publication check before the quote engine loads the daily state.
+	int dailyStatusResult = std::system(
+		"/usr/bin/timeout -k 5s 120s /usr/bin/python3 ../../tools/publish_daily_status.py "
+		"--exec-dir . --output /root/csv --startup-check");
+	if (0 != dailyStatusResult)
+	{
+		CLogger::Write(Level::Warning, "startup",
+			"Daily status startup check failed or timed out; loading committed MySQL data");
 	}
 
 	int nTcpPort = hIni.GetInt(ini::Config::System, "System", "tcp_port");

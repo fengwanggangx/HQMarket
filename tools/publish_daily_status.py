@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -18,6 +19,8 @@ import import_security
 DAILY_FIELDS = "code market trading_status reference_pre_close limit_status limit_up limit_down"
 TEMPLATE_FIELDS = "code market trading_status limit_status up_rate down_rate tick_size"
 MARKET_TZ = timezone(timedelta(hours=8))
+DAILY_STATUS_START = "09:15"
+DAILY_STATUS_END = "15:05"
 
 
 def row_key(row):
@@ -183,44 +186,126 @@ def read_state(path):
     return json.loads(raw) if raw is not None else {}
 
 
-def publish(exec_dir, daily_file, day, open_scan=False):
+def mysql_config(exec_dir):
     config = configparser.ConfigParser(interpolation=None)
     with (exec_dir / "ini/system.ini").open(encoding="utf-8-sig") as stream:
         config.read_file(stream)
-    mysql = config["MySQL"]
+    return config["MySQL"]
+
+
+def publish(exec_dir, daily_file, day, open_scan=False, startup=False):
+    mysql = mysql_config(exec_dir)
     os.environ["HQMARKET_MYSQL_PASSWORD"] = mysql["password"]
     args = ["daily", str(daily_file), "--date", day]
     for field in ("host", "port", "user", "database"):
         args.extend([f"--{field}", mysql[field]])
     if open_scan:
         args.append("--request-open-scan")
-    import_security.main(args)
+    if startup:
+        args.append("--startup-check")
+    return import_security.main(args)
 
 
-def recover(exec_dir, daily_file, state_file, day, state):
+def recover(exec_dir, daily_file, state_file, day, state, startup=False):
     pending = state.get("pending")
     if pending is None:
-        return state
+        return state, 0
     current = read_text(daily_file)
     if current != pending["csv"]:
         if current != pending["previous_csv"]:
             raise ValueError(f"{daily_file} changed during a pending publish; use --import-only to preserve edits")
         atomic_write(daily_file, pending["csv"])
-    publish(exec_dir, daily_file, day)
+    missing = publish(exec_dir, daily_file, day, startup=startup)
     state = {**state, "rules": pending["rules"]}
     state.pop("pending", None)
     state.pop("baseline", None)
     atomic_write(state_file, json.dumps(state, ensure_ascii=False))
-    return state
+    return state, missing
+
+
+def startup_timer(now):
+    if now.weekday() >= 5 or now.strftime("%H:%M") > DAILY_STATUS_END:
+        return
+    try:
+        subprocess.run(["/usr/bin/systemctl", "start", "hqmarket-daily-status.timer"],
+                       check=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"could not start hqmarket-daily-status.timer: {error}", file=sys.stderr)
+
+
+def startup_backfill(args, now):
+    today = now.date()
+    mysql = mysql_config(args.exec_dir)
+    socket = os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET")
+    with import_security.connect_mysql(mysql["host"], mysql["port"], mysql["user"],
+                                       mysql["database"], mysql["password"], socket) as conn:
+        cursor = conn.cursor(buffered=True)
+        rows = import_security.fetch(cursor,
+            "SELECT MAX(trading_day) FROM security_daily_status WHERE trading_day < %s", (today,))
+        latest = rows[0][0]
+
+    # A dated file or pending publication is the source for that trading day.
+    available = set()
+    for pattern in ("security_daily_status_*.csv", ".security_daily_status_*.json"):
+        for path in args.output.glob(pattern):
+            match = re.fullmatch(r"\.?security_daily_status_([0-9]{8})\.(csv|json)", path.name)
+            if match:
+                available.add(import_security.date(match[1]))
+
+    backlog_file = args.output / ".security_daily_status_backfill.json"
+    backlog = {import_security.date(day) for day in read_state(backlog_file).get("days", [])}
+    historical = {day for day in available if day < today and (latest is None or latest <= day)}
+    if latest is not None:
+        day = latest + timedelta(days=1)
+        while day < today:
+            if day.weekday() < 5:
+                historical.add(day)
+            day += timedelta(days=1)
+    backlog.update(historical)
+    historical = sorted(day for day in backlog & available if day < today)
+    missing = sorted(day.isoformat() for day in backlog - available if day < today)
+    if missing:
+        print(f"historical weekdays without a daily status source: {', '.join(missing)}", file=sys.stderr)
+    if now.weekday() < 5 and now.strftime("%H:%M") >= DAILY_STATUS_START:
+        historical.append(today)
+        backlog.add(today)
+    if backlog:
+        atomic_write(backlog_file, json.dumps({"days": [day.strftime("%Y%m%d") for day in sorted(backlog)]}))
+
+    failures = []
+    for trading_day in historical:
+        day = trading_day.strftime("%Y%m%d")
+        daily_file = args.output / f"security_daily_status_{day}.csv"
+        state_file = args.output / f".security_daily_status_{day}.json"
+        try:
+            state = read_state(state_file)
+            if state.get("pending"):
+                _, missing_count = recover(args.exec_dir, daily_file, state_file, day, state, startup=True)
+            elif daily_file.is_file():
+                missing_count = publish(args.exec_dir, daily_file, day, startup=True)
+            else:
+                print(f"{day}: no daily status CSV; loading committed MySQL data", flush=True)
+                continue
+            if not missing_count and trading_day in backlog:
+                backlog.remove(trading_day)
+                atomic_write(backlog_file, json.dumps({"days": [date.strftime("%Y%m%d") for date in sorted(backlog)]}))
+        except (ValueError, KeyError, OSError, InvalidOperation) as error:
+            print(f"{day}: daily status backfill failed: {error}", file=sys.stderr)
+            failures.append(day)
+    if failures:
+        raise ValueError(f"daily status backfill failed for {', '.join(failures)}")
 
 
 def run(args, now):
+    if args.startup_check:
+        startup_backfill(args, now)
+        return
     day = args.import_only or now.strftime("%Y%m%d")
     import_security.date(day)
-    if not args.import_only and not (now.weekday() < 5 and
-                                     "09:15" <= now.strftime("%H:%M") <= "15:05"):
-        return
-    args.output.mkdir(parents=True, exist_ok=True)
+    if not args.import_only:
+        market_time = now.strftime("%H:%M")
+        if now.weekday() >= 5 or not DAILY_STATUS_START <= market_time <= DAILY_STATUS_END:
+            return
     daily_file = args.output / f"security_daily_status_{day}.csv"
     state_file = args.output / f".security_daily_status_{day}.json"
     state = read_state(state_file)
@@ -237,7 +322,7 @@ def run(args, now):
                 atomic_write(state_file, json.dumps(state, ensure_ascii=False))
         return
 
-    state = recover(args.exec_dir, daily_file, state_file, day, state)
+    state, _ = recover(args.exec_dir, daily_file, state_file, day, state)
     if "09:30" <= now.strftime("%H:%M") and not state.get("open_scan_requested"):
         publish(args.exec_dir, daily_file, day, open_scan=True)
         state["open_scan_requested"] = True
@@ -280,8 +365,15 @@ def main():
     parser.add_argument("--exec-dir", required=True, type=Path)
     parser.add_argument("--rules", type=Path, help="optional per-security limit and status overrides")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--import-only", metavar="YYYYMMDD")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--import-only", metavar="YYYYMMDD")
+    mode.add_argument("--startup-check", action="store_true")
     args = parser.parse_args()
+    if args.startup_check:
+        startup_timer(datetime.now(MARKET_TZ))
+        if not args.output.is_dir():
+            print(f"{args.output}: no daily status directory; loading committed MySQL data")
+            return
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / ".security_daily_status.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
