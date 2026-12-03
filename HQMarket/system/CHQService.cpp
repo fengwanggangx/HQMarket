@@ -499,6 +499,19 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 		{
 			wire::SecurityInfo* pInfo = result.add_securities();
 			FillSecurityInfo(info, pInfo);
+			pInfo->set_reference_pre_close(info.m_reference_pre_close);
+			pInfo->set_limit_up(info.m_limit_up);
+			pInfo->set_limit_down(info.m_limit_down);
+			pInfo->set_no_price_limit(info.m_no_price_limit);
+			std::optional<market::CQuote> quote = m_engine.QueryQuote(info.m_security);
+			if (quote.has_value() && 0 < quote->m_last_price)
+			{
+				if (4 == quote->m_price_scale && 0 < info.m_reference_pre_close)
+				{
+					quote->m_pre_close = info.m_reference_pre_close;
+				}
+				FillQuote(*quote, pInfo->mutable_quote());
+			}
 		}
 		CRequest response;
 		response.SetType(type);

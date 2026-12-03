@@ -6,7 +6,7 @@ enum Channel { CHANNEL_UNSPECIFIED = 0; CHANNEL_QUOTE = 1; CHANNEL_DEPTH = 2; CH
 enum SectorType { SECTOR_TYPE_UNSPECIFIED = 0; SECTOR_TYPE_INDUSTRY = 1; SECTOR_TYPE_CONCEPT = 2; SECTOR_TYPE_REGION = 3; }
 
 message Security { string symbol = 1; Exchange exchange = 2; }
-message SecurityInfo { Security security = 1; string name = 2; string status = 3; repeated string pinyin_full_aliases = 4; repeated string pinyin_short_aliases = 5; }
+message SecurityInfo { Security security = 1; string name = 2; string status = 3; repeated string pinyin_full_aliases = 4; repeated string pinyin_short_aliases = 5; int64 reference_pre_close = 6; int64 limit_up = 7; int64 limit_down = 8; bool no_price_limit = 9; QuoteData quote = 10; }
 message SecurityList { repeated SecurityInfo securities = 1; int64 version = 2; }
 message PriceLevel { int64 price = 1; int64 volume = 2; int32 price_scale = 3; }
 message SubscriptionResult { Security security = 1; Channel channel = 2; bool accepted = 3; string reason = 4; }

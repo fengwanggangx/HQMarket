@@ -1894,286 +1894,6 @@ class SubscriptionResult final : public ::google::protobuf::Message
 };
 // -------------------------------------------------------------------
 
-class SecurityInfo final : public ::google::protobuf::Message
-/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SecurityInfo) */ {
- public:
-  inline SecurityInfo() : SecurityInfo(nullptr) {}
-  ~SecurityInfo() PROTOBUF_FINAL;
-
-#if defined(PROTOBUF_CUSTOM_VTABLE)
-  void operator delete(SecurityInfo* msg, std::destroying_delete_t) {
-    SharedDtor(*msg);
-    ::google::protobuf::internal::SizedDelete(msg, sizeof(SecurityInfo));
-  }
-#endif
-
-  template <typename = void>
-  explicit PROTOBUF_CONSTEXPR SecurityInfo(
-      ::google::protobuf::internal::ConstantInitialized);
-
-  inline SecurityInfo(const SecurityInfo& from) : SecurityInfo(nullptr, from) {}
-  inline SecurityInfo(SecurityInfo&& from) noexcept
-      : SecurityInfo(nullptr, std::move(from)) {}
-  inline SecurityInfo& operator=(const SecurityInfo& from) {
-    CopyFrom(from);
-    return *this;
-  }
-  inline SecurityInfo& operator=(SecurityInfo&& from) noexcept {
-    if (this == &from) return *this;
-    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
-      InternalSwap(&from);
-    } else {
-      CopyFrom(from);
-    }
-    return *this;
-  }
-
-  inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
-  }
-  inline ::google::protobuf::UnknownFieldSet* mutable_unknown_fields()
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
-  }
-
-  static const ::google::protobuf::Descriptor* descriptor() {
-    return GetDescriptor();
-  }
-  static const ::google::protobuf::Descriptor* GetDescriptor() {
-    return default_instance().GetMetadata().descriptor;
-  }
-  static const ::google::protobuf::Reflection* GetReflection() {
-    return default_instance().GetMetadata().reflection;
-  }
-  static const SecurityInfo& default_instance() {
-    return *internal_default_instance();
-  }
-  static inline const SecurityInfo* internal_default_instance() {
-    return reinterpret_cast<const SecurityInfo*>(
-        &_SecurityInfo_default_instance_);
-  }
-  static constexpr int kIndexInFileMessages = 1;
-  friend void swap(SecurityInfo& a, SecurityInfo& b) { a.Swap(&b); }
-  inline void Swap(SecurityInfo* other) {
-    if (other == this) return;
-    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
-      InternalSwap(other);
-    } else {
-      ::google::protobuf::internal::GenericSwap(this, other);
-    }
-  }
-  void UnsafeArenaSwap(SecurityInfo* other) {
-    if (other == this) return;
-    ABSL_DCHECK(GetArena() == other->GetArena());
-    InternalSwap(other);
-  }
-
-  // implements Message ----------------------------------------------
-
-  SecurityInfo* New(::google::protobuf::Arena* arena = nullptr) const {
-    return ::google::protobuf::Message::DefaultConstruct<SecurityInfo>(arena);
-  }
-  using ::google::protobuf::Message::CopyFrom;
-  void CopyFrom(const SecurityInfo& from);
-  using ::google::protobuf::Message::MergeFrom;
-  void MergeFrom(const SecurityInfo& from) { SecurityInfo::MergeImpl(*this, from); }
-
-  private:
-  static void MergeImpl(
-      ::google::protobuf::MessageLite& to_msg,
-      const ::google::protobuf::MessageLite& from_msg);
-
-  public:
-  bool IsInitialized() const {
-    return true;
-  }
-  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
-  #if defined(PROTOBUF_CUSTOM_VTABLE)
-  private:
-  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
-  static ::uint8_t* _InternalSerialize(
-      const MessageLite& msg, ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream);
-
-  public:
-  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
-  ::uint8_t* _InternalSerialize(
-      ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream) const {
-    return _InternalSerialize(*this, target, stream);
-  }
-  #else   // PROTOBUF_CUSTOM_VTABLE
-  ::size_t ByteSizeLong() const final;
-  ::uint8_t* _InternalSerialize(
-      ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
-  #endif  // PROTOBUF_CUSTOM_VTABLE
-  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
-
-  private:
-  void SharedCtor(::google::protobuf::Arena* arena);
-  static void SharedDtor(MessageLite& self);
-  void InternalSwap(SecurityInfo* other);
- private:
-  template <typename T>
-  friend ::absl::string_view(
-      ::google::protobuf::internal::GetAnyMessageName)();
-  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SecurityInfo"; }
-
- protected:
-  explicit SecurityInfo(::google::protobuf::Arena* arena);
-  SecurityInfo(::google::protobuf::Arena* arena, const SecurityInfo& from);
-  SecurityInfo(::google::protobuf::Arena* arena, SecurityInfo&& from) noexcept
-      : SecurityInfo(arena) {
-    *this = ::std::move(from);
-  }
-  const ::google::protobuf::internal::ClassData* GetClassData() const PROTOBUF_FINAL;
-  static void* PlacementNew_(const void*, void* mem,
-                             ::google::protobuf::Arena* arena);
-  static constexpr auto InternalNewImpl_();
-  static const ::google::protobuf::internal::ClassDataFull _class_data_;
-
- public:
-  ::google::protobuf::Metadata GetMetadata() const;
-  // nested types ----------------------------------------------------
-
-  // accessors -------------------------------------------------------
-  enum : int {
-    kPinyinFullAliasesFieldNumber = 4,
-    kPinyinShortAliasesFieldNumber = 5,
-    kNameFieldNumber = 2,
-    kStatusFieldNumber = 3,
-    kSecurityFieldNumber = 1,
-  };
-  // repeated string pinyin_full_aliases = 4;
-  int pinyin_full_aliases_size() const;
-  private:
-  int _internal_pinyin_full_aliases_size() const;
-
-  public:
-  void clear_pinyin_full_aliases() ;
-  const std::string& pinyin_full_aliases(int index) const;
-  std::string* mutable_pinyin_full_aliases(int index);
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void set_pinyin_full_aliases(int index, Arg_&& value, Args_... args);
-  std::string* add_pinyin_full_aliases();
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void add_pinyin_full_aliases(Arg_&& value, Args_... args);
-  const ::google::protobuf::RepeatedPtrField<std::string>& pinyin_full_aliases() const;
-  ::google::protobuf::RepeatedPtrField<std::string>* mutable_pinyin_full_aliases();
-
-  private:
-  const ::google::protobuf::RepeatedPtrField<std::string>& _internal_pinyin_full_aliases() const;
-  ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_pinyin_full_aliases();
-
-  public:
-  // repeated string pinyin_short_aliases = 5;
-  int pinyin_short_aliases_size() const;
-  private:
-  int _internal_pinyin_short_aliases_size() const;
-
-  public:
-  void clear_pinyin_short_aliases() ;
-  const std::string& pinyin_short_aliases(int index) const;
-  std::string* mutable_pinyin_short_aliases(int index);
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void set_pinyin_short_aliases(int index, Arg_&& value, Args_... args);
-  std::string* add_pinyin_short_aliases();
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void add_pinyin_short_aliases(Arg_&& value, Args_... args);
-  const ::google::protobuf::RepeatedPtrField<std::string>& pinyin_short_aliases() const;
-  ::google::protobuf::RepeatedPtrField<std::string>* mutable_pinyin_short_aliases();
-
-  private:
-  const ::google::protobuf::RepeatedPtrField<std::string>& _internal_pinyin_short_aliases() const;
-  ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_pinyin_short_aliases();
-
-  public:
-  // string name = 2;
-  void clear_name() ;
-  const std::string& name() const;
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void set_name(Arg_&& arg, Args_... args);
-  std::string* mutable_name();
-  PROTOBUF_NODISCARD std::string* release_name();
-  void set_allocated_name(std::string* value);
-
-  private:
-  const std::string& _internal_name() const;
-  inline PROTOBUF_ALWAYS_INLINE void _internal_set_name(
-      const std::string& value);
-  std::string* _internal_mutable_name();
-
-  public:
-  // string status = 3;
-  void clear_status() ;
-  const std::string& status() const;
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void set_status(Arg_&& arg, Args_... args);
-  std::string* mutable_status();
-  PROTOBUF_NODISCARD std::string* release_status();
-  void set_allocated_status(std::string* value);
-
-  private:
-  const std::string& _internal_status() const;
-  inline PROTOBUF_ALWAYS_INLINE void _internal_set_status(
-      const std::string& value);
-  std::string* _internal_mutable_status();
-
-  public:
-  // .hqmarket.market.v1.Security security = 1;
-  bool has_security() const;
-  void clear_security() ;
-  const ::hqmarket::market::v1::Security& security() const;
-  PROTOBUF_NODISCARD ::hqmarket::market::v1::Security* release_security();
-  ::hqmarket::market::v1::Security* mutable_security();
-  void set_allocated_security(::hqmarket::market::v1::Security* value);
-  void unsafe_arena_set_allocated_security(::hqmarket::market::v1::Security* value);
-  ::hqmarket::market::v1::Security* unsafe_arena_release_security();
-
-  private:
-  const ::hqmarket::market::v1::Security& _internal_security() const;
-  ::hqmarket::market::v1::Security* _internal_mutable_security();
-
-  public:
-  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SecurityInfo)
- private:
-  class _Internal;
-  friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<
-      3, 5, 1,
-      89, 2>
-      _table_;
-
-  friend class ::google::protobuf::MessageLite;
-  friend class ::google::protobuf::Arena;
-  template <typename T>
-  friend class ::google::protobuf::Arena::InternalHelper;
-  using InternalArenaConstructable_ = void;
-  using DestructorSkippable_ = void;
-  struct Impl_ {
-    inline explicit constexpr Impl_(
-        ::google::protobuf::internal::ConstantInitialized) noexcept;
-    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
-                          ::google::protobuf::Arena* arena);
-    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
-                          ::google::protobuf::Arena* arena, const Impl_& from,
-                          const SecurityInfo& from_msg);
-    ::google::protobuf::internal::HasBits<1> _has_bits_;
-    ::google::protobuf::internal::CachedSize _cached_size_;
-    ::google::protobuf::RepeatedPtrField<std::string> pinyin_full_aliases_;
-    ::google::protobuf::RepeatedPtrField<std::string> pinyin_short_aliases_;
-    ::google::protobuf::internal::ArenaStringPtr name_;
-    ::google::protobuf::internal::ArenaStringPtr status_;
-    ::hqmarket::market::v1::Security* security_;
-    PROTOBUF_TSAN_DECLARE_MEMBER
-  };
-  union { Impl_ _impl_; };
-  friend struct ::TableStruct_v1_2fmarket_2eproto;
-};
-// -------------------------------------------------------------------
-
 class SectorInfo final : public ::google::protobuf::Message
 /* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SectorInfo) */ {
  public:
@@ -3733,31 +3453,31 @@ class SubscriptionAck final : public ::google::protobuf::Message
 };
 // -------------------------------------------------------------------
 
-class SecurityList final : public ::google::protobuf::Message
-/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SecurityList) */ {
+class SecurityInfo final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SecurityInfo) */ {
  public:
-  inline SecurityList() : SecurityList(nullptr) {}
-  ~SecurityList() PROTOBUF_FINAL;
+  inline SecurityInfo() : SecurityInfo(nullptr) {}
+  ~SecurityInfo() PROTOBUF_FINAL;
 
 #if defined(PROTOBUF_CUSTOM_VTABLE)
-  void operator delete(SecurityList* msg, std::destroying_delete_t) {
+  void operator delete(SecurityInfo* msg, std::destroying_delete_t) {
     SharedDtor(*msg);
-    ::google::protobuf::internal::SizedDelete(msg, sizeof(SecurityList));
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(SecurityInfo));
   }
 #endif
 
   template <typename = void>
-  explicit PROTOBUF_CONSTEXPR SecurityList(
+  explicit PROTOBUF_CONSTEXPR SecurityInfo(
       ::google::protobuf::internal::ConstantInitialized);
 
-  inline SecurityList(const SecurityList& from) : SecurityList(nullptr, from) {}
-  inline SecurityList(SecurityList&& from) noexcept
-      : SecurityList(nullptr, std::move(from)) {}
-  inline SecurityList& operator=(const SecurityList& from) {
+  inline SecurityInfo(const SecurityInfo& from) : SecurityInfo(nullptr, from) {}
+  inline SecurityInfo(SecurityInfo&& from) noexcept
+      : SecurityInfo(nullptr, std::move(from)) {}
+  inline SecurityInfo& operator=(const SecurityInfo& from) {
     CopyFrom(from);
     return *this;
   }
-  inline SecurityList& operator=(SecurityList&& from) noexcept {
+  inline SecurityInfo& operator=(SecurityInfo&& from) noexcept {
     if (this == &from) return *this;
     if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
       InternalSwap(&from);
@@ -3785,16 +3505,16 @@ class SecurityList final : public ::google::protobuf::Message
   static const ::google::protobuf::Reflection* GetReflection() {
     return default_instance().GetMetadata().reflection;
   }
-  static const SecurityList& default_instance() {
+  static const SecurityInfo& default_instance() {
     return *internal_default_instance();
   }
-  static inline const SecurityList* internal_default_instance() {
-    return reinterpret_cast<const SecurityList*>(
-        &_SecurityList_default_instance_);
+  static inline const SecurityInfo* internal_default_instance() {
+    return reinterpret_cast<const SecurityInfo*>(
+        &_SecurityInfo_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 2;
-  friend void swap(SecurityList& a, SecurityList& b) { a.Swap(&b); }
-  inline void Swap(SecurityList* other) {
+  static constexpr int kIndexInFileMessages = 1;
+  friend void swap(SecurityInfo& a, SecurityInfo& b) { a.Swap(&b); }
+  inline void Swap(SecurityInfo* other) {
     if (other == this) return;
     if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
       InternalSwap(other);
@@ -3802,7 +3522,7 @@ class SecurityList final : public ::google::protobuf::Message
       ::google::protobuf::internal::GenericSwap(this, other);
     }
   }
-  void UnsafeArenaSwap(SecurityList* other) {
+  void UnsafeArenaSwap(SecurityInfo* other) {
     if (other == this) return;
     ABSL_DCHECK(GetArena() == other->GetArena());
     InternalSwap(other);
@@ -3810,13 +3530,13 @@ class SecurityList final : public ::google::protobuf::Message
 
   // implements Message ----------------------------------------------
 
-  SecurityList* New(::google::protobuf::Arena* arena = nullptr) const {
-    return ::google::protobuf::Message::DefaultConstruct<SecurityList>(arena);
+  SecurityInfo* New(::google::protobuf::Arena* arena = nullptr) const {
+    return ::google::protobuf::Message::DefaultConstruct<SecurityInfo>(arena);
   }
   using ::google::protobuf::Message::CopyFrom;
-  void CopyFrom(const SecurityList& from);
+  void CopyFrom(const SecurityInfo& from);
   using ::google::protobuf::Message::MergeFrom;
-  void MergeFrom(const SecurityList& from) { SecurityList::MergeImpl(*this, from); }
+  void MergeFrom(const SecurityInfo& from) { SecurityInfo::MergeImpl(*this, from); }
 
   private:
   static void MergeImpl(
@@ -3853,18 +3573,18 @@ class SecurityList final : public ::google::protobuf::Message
   private:
   void SharedCtor(::google::protobuf::Arena* arena);
   static void SharedDtor(MessageLite& self);
-  void InternalSwap(SecurityList* other);
+  void InternalSwap(SecurityInfo* other);
  private:
   template <typename T>
   friend ::absl::string_view(
       ::google::protobuf::internal::GetAnyMessageName)();
-  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SecurityList"; }
+  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SecurityInfo"; }
 
  protected:
-  explicit SecurityList(::google::protobuf::Arena* arena);
-  SecurityList(::google::protobuf::Arena* arena, const SecurityList& from);
-  SecurityList(::google::protobuf::Arena* arena, SecurityList&& from) noexcept
-      : SecurityList(arena) {
+  explicit SecurityInfo(::google::protobuf::Arena* arena);
+  SecurityInfo(::google::protobuf::Arena* arena, const SecurityInfo& from);
+  SecurityInfo(::google::protobuf::Arena* arena, SecurityInfo&& from) noexcept
+      : SecurityInfo(arena) {
     *this = ::std::move(from);
   }
   const ::google::protobuf::internal::ClassData* GetClassData() const PROTOBUF_FINAL;
@@ -3879,43 +3599,170 @@ class SecurityList final : public ::google::protobuf::Message
 
   // accessors -------------------------------------------------------
   enum : int {
-    kSecuritiesFieldNumber = 1,
-    kVersionFieldNumber = 2,
+    kPinyinFullAliasesFieldNumber = 4,
+    kPinyinShortAliasesFieldNumber = 5,
+    kNameFieldNumber = 2,
+    kStatusFieldNumber = 3,
+    kSecurityFieldNumber = 1,
+    kQuoteFieldNumber = 10,
+    kReferencePreCloseFieldNumber = 6,
+    kLimitUpFieldNumber = 7,
+    kLimitDownFieldNumber = 8,
+    kNoPriceLimitFieldNumber = 9,
   };
-  // repeated .hqmarket.market.v1.SecurityInfo securities = 1;
-  int securities_size() const;
+  // repeated string pinyin_full_aliases = 4;
+  int pinyin_full_aliases_size() const;
   private:
-  int _internal_securities_size() const;
+  int _internal_pinyin_full_aliases_size() const;
 
   public:
-  void clear_securities() ;
-  ::hqmarket::market::v1::SecurityInfo* mutable_securities(int index);
-  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* mutable_securities();
+  void clear_pinyin_full_aliases() ;
+  const std::string& pinyin_full_aliases(int index) const;
+  std::string* mutable_pinyin_full_aliases(int index);
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_pinyin_full_aliases(int index, Arg_&& value, Args_... args);
+  std::string* add_pinyin_full_aliases();
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void add_pinyin_full_aliases(Arg_&& value, Args_... args);
+  const ::google::protobuf::RepeatedPtrField<std::string>& pinyin_full_aliases() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* mutable_pinyin_full_aliases();
 
   private:
-  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& _internal_securities() const;
-  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* _internal_mutable_securities();
+  const ::google::protobuf::RepeatedPtrField<std::string>& _internal_pinyin_full_aliases() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_pinyin_full_aliases();
+
   public:
-  const ::hqmarket::market::v1::SecurityInfo& securities(int index) const;
-  ::hqmarket::market::v1::SecurityInfo* add_securities();
-  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& securities() const;
-  // int64 version = 2;
-  void clear_version() ;
-  ::int64_t version() const;
-  void set_version(::int64_t value);
+  // repeated string pinyin_short_aliases = 5;
+  int pinyin_short_aliases_size() const;
+  private:
+  int _internal_pinyin_short_aliases_size() const;
+
+  public:
+  void clear_pinyin_short_aliases() ;
+  const std::string& pinyin_short_aliases(int index) const;
+  std::string* mutable_pinyin_short_aliases(int index);
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_pinyin_short_aliases(int index, Arg_&& value, Args_... args);
+  std::string* add_pinyin_short_aliases();
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void add_pinyin_short_aliases(Arg_&& value, Args_... args);
+  const ::google::protobuf::RepeatedPtrField<std::string>& pinyin_short_aliases() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* mutable_pinyin_short_aliases();
 
   private:
-  ::int64_t _internal_version() const;
-  void _internal_set_version(::int64_t value);
+  const ::google::protobuf::RepeatedPtrField<std::string>& _internal_pinyin_short_aliases() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_pinyin_short_aliases();
 
   public:
-  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SecurityList)
+  // string name = 2;
+  void clear_name() ;
+  const std::string& name() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_name(Arg_&& arg, Args_... args);
+  std::string* mutable_name();
+  PROTOBUF_NODISCARD std::string* release_name();
+  void set_allocated_name(std::string* value);
+
+  private:
+  const std::string& _internal_name() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_name(
+      const std::string& value);
+  std::string* _internal_mutable_name();
+
+  public:
+  // string status = 3;
+  void clear_status() ;
+  const std::string& status() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_status(Arg_&& arg, Args_... args);
+  std::string* mutable_status();
+  PROTOBUF_NODISCARD std::string* release_status();
+  void set_allocated_status(std::string* value);
+
+  private:
+  const std::string& _internal_status() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_status(
+      const std::string& value);
+  std::string* _internal_mutable_status();
+
+  public:
+  // .hqmarket.market.v1.Security security = 1;
+  bool has_security() const;
+  void clear_security() ;
+  const ::hqmarket::market::v1::Security& security() const;
+  PROTOBUF_NODISCARD ::hqmarket::market::v1::Security* release_security();
+  ::hqmarket::market::v1::Security* mutable_security();
+  void set_allocated_security(::hqmarket::market::v1::Security* value);
+  void unsafe_arena_set_allocated_security(::hqmarket::market::v1::Security* value);
+  ::hqmarket::market::v1::Security* unsafe_arena_release_security();
+
+  private:
+  const ::hqmarket::market::v1::Security& _internal_security() const;
+  ::hqmarket::market::v1::Security* _internal_mutable_security();
+
+  public:
+  // .hqmarket.market.v1.QuoteData quote = 10;
+  bool has_quote() const;
+  void clear_quote() ;
+  const ::hqmarket::market::v1::QuoteData& quote() const;
+  PROTOBUF_NODISCARD ::hqmarket::market::v1::QuoteData* release_quote();
+  ::hqmarket::market::v1::QuoteData* mutable_quote();
+  void set_allocated_quote(::hqmarket::market::v1::QuoteData* value);
+  void unsafe_arena_set_allocated_quote(::hqmarket::market::v1::QuoteData* value);
+  ::hqmarket::market::v1::QuoteData* unsafe_arena_release_quote();
+
+  private:
+  const ::hqmarket::market::v1::QuoteData& _internal_quote() const;
+  ::hqmarket::market::v1::QuoteData* _internal_mutable_quote();
+
+  public:
+  // int64 reference_pre_close = 6;
+  void clear_reference_pre_close() ;
+  ::int64_t reference_pre_close() const;
+  void set_reference_pre_close(::int64_t value);
+
+  private:
+  ::int64_t _internal_reference_pre_close() const;
+  void _internal_set_reference_pre_close(::int64_t value);
+
+  public:
+  // int64 limit_up = 7;
+  void clear_limit_up() ;
+  ::int64_t limit_up() const;
+  void set_limit_up(::int64_t value);
+
+  private:
+  ::int64_t _internal_limit_up() const;
+  void _internal_set_limit_up(::int64_t value);
+
+  public:
+  // int64 limit_down = 8;
+  void clear_limit_down() ;
+  ::int64_t limit_down() const;
+  void set_limit_down(::int64_t value);
+
+  private:
+  ::int64_t _internal_limit_down() const;
+  void _internal_set_limit_down(::int64_t value);
+
+  public:
+  // bool no_price_limit = 9;
+  void clear_no_price_limit() ;
+  bool no_price_limit() const;
+  void set_no_price_limit(bool value);
+
+  private:
+  bool _internal_no_price_limit() const;
+  void _internal_set_no_price_limit(bool value);
+
+  public:
+  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SecurityInfo)
  private:
   class _Internal;
   friend class ::google::protobuf::internal::TcParser;
   static const ::google::protobuf::internal::TcParseTable<
-      1, 2, 1,
-      0, 2>
+      4, 10, 2,
+      97, 2>
       _table_;
 
   friend class ::google::protobuf::MessageLite;
@@ -3931,10 +3778,19 @@ class SecurityList final : public ::google::protobuf::Message
                           ::google::protobuf::Arena* arena);
     inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
                           ::google::protobuf::Arena* arena, const Impl_& from,
-                          const SecurityList& from_msg);
-    ::google::protobuf::RepeatedPtrField< ::hqmarket::market::v1::SecurityInfo > securities_;
-    ::int64_t version_;
+                          const SecurityInfo& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
     ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::RepeatedPtrField<std::string> pinyin_full_aliases_;
+    ::google::protobuf::RepeatedPtrField<std::string> pinyin_short_aliases_;
+    ::google::protobuf::internal::ArenaStringPtr name_;
+    ::google::protobuf::internal::ArenaStringPtr status_;
+    ::hqmarket::market::v1::Security* security_;
+    ::hqmarket::market::v1::QuoteData* quote_;
+    ::int64_t reference_pre_close_;
+    ::int64_t limit_up_;
+    ::int64_t limit_down_;
+    bool no_price_limit_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -4174,263 +4030,6 @@ class SectorList final : public ::google::protobuf::Message
     ::int64_t snapshot_time_ms_;
     int type_;
     ::google::protobuf::internal::CachedSize _cached_size_;
-    PROTOBUF_TSAN_DECLARE_MEMBER
-  };
-  union { Impl_ _impl_; };
-  friend struct ::TableStruct_v1_2fmarket_2eproto;
-};
-// -------------------------------------------------------------------
-
-class SectorConstituents final : public ::google::protobuf::Message
-/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SectorConstituents) */ {
- public:
-  inline SectorConstituents() : SectorConstituents(nullptr) {}
-  ~SectorConstituents() PROTOBUF_FINAL;
-
-#if defined(PROTOBUF_CUSTOM_VTABLE)
-  void operator delete(SectorConstituents* msg, std::destroying_delete_t) {
-    SharedDtor(*msg);
-    ::google::protobuf::internal::SizedDelete(msg, sizeof(SectorConstituents));
-  }
-#endif
-
-  template <typename = void>
-  explicit PROTOBUF_CONSTEXPR SectorConstituents(
-      ::google::protobuf::internal::ConstantInitialized);
-
-  inline SectorConstituents(const SectorConstituents& from) : SectorConstituents(nullptr, from) {}
-  inline SectorConstituents(SectorConstituents&& from) noexcept
-      : SectorConstituents(nullptr, std::move(from)) {}
-  inline SectorConstituents& operator=(const SectorConstituents& from) {
-    CopyFrom(from);
-    return *this;
-  }
-  inline SectorConstituents& operator=(SectorConstituents&& from) noexcept {
-    if (this == &from) return *this;
-    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
-      InternalSwap(&from);
-    } else {
-      CopyFrom(from);
-    }
-    return *this;
-  }
-
-  inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
-  }
-  inline ::google::protobuf::UnknownFieldSet* mutable_unknown_fields()
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
-  }
-
-  static const ::google::protobuf::Descriptor* descriptor() {
-    return GetDescriptor();
-  }
-  static const ::google::protobuf::Descriptor* GetDescriptor() {
-    return default_instance().GetMetadata().descriptor;
-  }
-  static const ::google::protobuf::Reflection* GetReflection() {
-    return default_instance().GetMetadata().reflection;
-  }
-  static const SectorConstituents& default_instance() {
-    return *internal_default_instance();
-  }
-  static inline const SectorConstituents* internal_default_instance() {
-    return reinterpret_cast<const SectorConstituents*>(
-        &_SectorConstituents_default_instance_);
-  }
-  static constexpr int kIndexInFileMessages = 15;
-  friend void swap(SectorConstituents& a, SectorConstituents& b) { a.Swap(&b); }
-  inline void Swap(SectorConstituents* other) {
-    if (other == this) return;
-    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
-      InternalSwap(other);
-    } else {
-      ::google::protobuf::internal::GenericSwap(this, other);
-    }
-  }
-  void UnsafeArenaSwap(SectorConstituents* other) {
-    if (other == this) return;
-    ABSL_DCHECK(GetArena() == other->GetArena());
-    InternalSwap(other);
-  }
-
-  // implements Message ----------------------------------------------
-
-  SectorConstituents* New(::google::protobuf::Arena* arena = nullptr) const {
-    return ::google::protobuf::Message::DefaultConstruct<SectorConstituents>(arena);
-  }
-  using ::google::protobuf::Message::CopyFrom;
-  void CopyFrom(const SectorConstituents& from);
-  using ::google::protobuf::Message::MergeFrom;
-  void MergeFrom(const SectorConstituents& from) { SectorConstituents::MergeImpl(*this, from); }
-
-  private:
-  static void MergeImpl(
-      ::google::protobuf::MessageLite& to_msg,
-      const ::google::protobuf::MessageLite& from_msg);
-
-  public:
-  bool IsInitialized() const {
-    return true;
-  }
-  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
-  #if defined(PROTOBUF_CUSTOM_VTABLE)
-  private:
-  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
-  static ::uint8_t* _InternalSerialize(
-      const MessageLite& msg, ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream);
-
-  public:
-  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
-  ::uint8_t* _InternalSerialize(
-      ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream) const {
-    return _InternalSerialize(*this, target, stream);
-  }
-  #else   // PROTOBUF_CUSTOM_VTABLE
-  ::size_t ByteSizeLong() const final;
-  ::uint8_t* _InternalSerialize(
-      ::uint8_t* target,
-      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
-  #endif  // PROTOBUF_CUSTOM_VTABLE
-  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
-
-  private:
-  void SharedCtor(::google::protobuf::Arena* arena);
-  static void SharedDtor(MessageLite& self);
-  void InternalSwap(SectorConstituents* other);
- private:
-  template <typename T>
-  friend ::absl::string_view(
-      ::google::protobuf::internal::GetAnyMessageName)();
-  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SectorConstituents"; }
-
- protected:
-  explicit SectorConstituents(::google::protobuf::Arena* arena);
-  SectorConstituents(::google::protobuf::Arena* arena, const SectorConstituents& from);
-  SectorConstituents(::google::protobuf::Arena* arena, SectorConstituents&& from) noexcept
-      : SectorConstituents(arena) {
-    *this = ::std::move(from);
-  }
-  const ::google::protobuf::internal::ClassData* GetClassData() const PROTOBUF_FINAL;
-  static void* PlacementNew_(const void*, void* mem,
-                             ::google::protobuf::Arena* arena);
-  static constexpr auto InternalNewImpl_();
-  static const ::google::protobuf::internal::ClassDataFull _class_data_;
-
- public:
-  ::google::protobuf::Metadata GetMetadata() const;
-  // nested types ----------------------------------------------------
-
-  // accessors -------------------------------------------------------
-  enum : int {
-    kSecuritiesFieldNumber = 3,
-    kSourceFieldNumber = 5,
-    kSectorFieldNumber = 2,
-    kSnapshotTimeMsFieldNumber = 4,
-    kTypeFieldNumber = 1,
-  };
-  // repeated .hqmarket.market.v1.SecurityInfo securities = 3;
-  int securities_size() const;
-  private:
-  int _internal_securities_size() const;
-
-  public:
-  void clear_securities() ;
-  ::hqmarket::market::v1::SecurityInfo* mutable_securities(int index);
-  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* mutable_securities();
-
-  private:
-  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& _internal_securities() const;
-  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* _internal_mutable_securities();
-  public:
-  const ::hqmarket::market::v1::SecurityInfo& securities(int index) const;
-  ::hqmarket::market::v1::SecurityInfo* add_securities();
-  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& securities() const;
-  // string source = 5;
-  void clear_source() ;
-  const std::string& source() const;
-  template <typename Arg_ = const std::string&, typename... Args_>
-  void set_source(Arg_&& arg, Args_... args);
-  std::string* mutable_source();
-  PROTOBUF_NODISCARD std::string* release_source();
-  void set_allocated_source(std::string* value);
-
-  private:
-  const std::string& _internal_source() const;
-  inline PROTOBUF_ALWAYS_INLINE void _internal_set_source(
-      const std::string& value);
-  std::string* _internal_mutable_source();
-
-  public:
-  // .hqmarket.market.v1.SectorInfo sector = 2;
-  bool has_sector() const;
-  void clear_sector() ;
-  const ::hqmarket::market::v1::SectorInfo& sector() const;
-  PROTOBUF_NODISCARD ::hqmarket::market::v1::SectorInfo* release_sector();
-  ::hqmarket::market::v1::SectorInfo* mutable_sector();
-  void set_allocated_sector(::hqmarket::market::v1::SectorInfo* value);
-  void unsafe_arena_set_allocated_sector(::hqmarket::market::v1::SectorInfo* value);
-  ::hqmarket::market::v1::SectorInfo* unsafe_arena_release_sector();
-
-  private:
-  const ::hqmarket::market::v1::SectorInfo& _internal_sector() const;
-  ::hqmarket::market::v1::SectorInfo* _internal_mutable_sector();
-
-  public:
-  // int64 snapshot_time_ms = 4;
-  void clear_snapshot_time_ms() ;
-  ::int64_t snapshot_time_ms() const;
-  void set_snapshot_time_ms(::int64_t value);
-
-  private:
-  ::int64_t _internal_snapshot_time_ms() const;
-  void _internal_set_snapshot_time_ms(::int64_t value);
-
-  public:
-  // .hqmarket.market.v1.SectorType type = 1;
-  void clear_type() ;
-  ::hqmarket::market::v1::SectorType type() const;
-  void set_type(::hqmarket::market::v1::SectorType value);
-
-  private:
-  ::hqmarket::market::v1::SectorType _internal_type() const;
-  void _internal_set_type(::hqmarket::market::v1::SectorType value);
-
-  public:
-  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SectorConstituents)
- private:
-  class _Internal;
-  friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<
-      3, 5, 2,
-      52, 2>
-      _table_;
-
-  friend class ::google::protobuf::MessageLite;
-  friend class ::google::protobuf::Arena;
-  template <typename T>
-  friend class ::google::protobuf::Arena::InternalHelper;
-  using InternalArenaConstructable_ = void;
-  using DestructorSkippable_ = void;
-  struct Impl_ {
-    inline explicit constexpr Impl_(
-        ::google::protobuf::internal::ConstantInitialized) noexcept;
-    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
-                          ::google::protobuf::Arena* arena);
-    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
-                          ::google::protobuf::Arena* arena, const Impl_& from,
-                          const SectorConstituents& from_msg);
-    ::google::protobuf::internal::HasBits<1> _has_bits_;
-    ::google::protobuf::internal::CachedSize _cached_size_;
-    ::google::protobuf::RepeatedPtrField< ::hqmarket::market::v1::SecurityInfo > securities_;
-    ::google::protobuf::internal::ArenaStringPtr source_;
-    ::hqmarket::market::v1::SectorInfo* sector_;
-    ::int64_t snapshot_time_ms_;
-    int type_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -5065,6 +4664,472 @@ class MarketSnapshotPage final : public ::google::protobuf::Message
   union { Impl_ _impl_; };
   friend struct ::TableStruct_v1_2fmarket_2eproto;
 };
+// -------------------------------------------------------------------
+
+class SecurityList final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SecurityList) */ {
+ public:
+  inline SecurityList() : SecurityList(nullptr) {}
+  ~SecurityList() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(SecurityList* msg, std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(SecurityList));
+  }
+#endif
+
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR SecurityList(
+      ::google::protobuf::internal::ConstantInitialized);
+
+  inline SecurityList(const SecurityList& from) : SecurityList(nullptr, from) {}
+  inline SecurityList(SecurityList&& from) noexcept
+      : SecurityList(nullptr, std::move(from)) {}
+  inline SecurityList& operator=(const SecurityList& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SecurityList& operator=(SecurityList&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  inline ::google::protobuf::UnknownFieldSet* mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  static const ::google::protobuf::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::google::protobuf::Descriptor* GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  static const ::google::protobuf::Reflection* GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  static const SecurityList& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const SecurityList* internal_default_instance() {
+    return reinterpret_cast<const SecurityList*>(
+        &_SecurityList_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 2;
+  friend void swap(SecurityList& a, SecurityList& b) { a.Swap(&b); }
+  inline void Swap(SecurityList* other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(SecurityList* other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  SecurityList* New(::google::protobuf::Arena* arena = nullptr) const {
+    return ::google::protobuf::Message::DefaultConstruct<SecurityList>(arena);
+  }
+  using ::google::protobuf::Message::CopyFrom;
+  void CopyFrom(const SecurityList& from);
+  using ::google::protobuf::Message::MergeFrom;
+  void MergeFrom(const SecurityList& from) { SecurityList::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(
+      ::google::protobuf::MessageLite& to_msg,
+      const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  static ::uint8_t* _InternalSerialize(
+      const MessageLite& msg, ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream);
+
+  public:
+  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  ::size_t ByteSizeLong() const final;
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(SecurityList* other);
+ private:
+  template <typename T>
+  friend ::absl::string_view(
+      ::google::protobuf::internal::GetAnyMessageName)();
+  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SecurityList"; }
+
+ protected:
+  explicit SecurityList(::google::protobuf::Arena* arena);
+  SecurityList(::google::protobuf::Arena* arena, const SecurityList& from);
+  SecurityList(::google::protobuf::Arena* arena, SecurityList&& from) noexcept
+      : SecurityList(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* GetClassData() const PROTOBUF_FINAL;
+  static void* PlacementNew_(const void*, void* mem,
+                             ::google::protobuf::Arena* arena);
+  static constexpr auto InternalNewImpl_();
+  static const ::google::protobuf::internal::ClassDataFull _class_data_;
+
+ public:
+  ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kSecuritiesFieldNumber = 1,
+    kVersionFieldNumber = 2,
+  };
+  // repeated .hqmarket.market.v1.SecurityInfo securities = 1;
+  int securities_size() const;
+  private:
+  int _internal_securities_size() const;
+
+  public:
+  void clear_securities() ;
+  ::hqmarket::market::v1::SecurityInfo* mutable_securities(int index);
+  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* mutable_securities();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& _internal_securities() const;
+  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* _internal_mutable_securities();
+  public:
+  const ::hqmarket::market::v1::SecurityInfo& securities(int index) const;
+  ::hqmarket::market::v1::SecurityInfo* add_securities();
+  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& securities() const;
+  // int64 version = 2;
+  void clear_version() ;
+  ::int64_t version() const;
+  void set_version(::int64_t value);
+
+  private:
+  ::int64_t _internal_version() const;
+  void _internal_set_version(::int64_t value);
+
+  public:
+  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SecurityList)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<
+      1, 2, 1,
+      0, 2>
+      _table_;
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(
+        ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena);
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena, const Impl_& from,
+                          const SecurityList& from_msg);
+    ::google::protobuf::RepeatedPtrField< ::hqmarket::market::v1::SecurityInfo > securities_;
+    ::int64_t version_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_v1_2fmarket_2eproto;
+};
+// -------------------------------------------------------------------
+
+class SectorConstituents final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:hqmarket.market.v1.SectorConstituents) */ {
+ public:
+  inline SectorConstituents() : SectorConstituents(nullptr) {}
+  ~SectorConstituents() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(SectorConstituents* msg, std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(SectorConstituents));
+  }
+#endif
+
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR SectorConstituents(
+      ::google::protobuf::internal::ConstantInitialized);
+
+  inline SectorConstituents(const SectorConstituents& from) : SectorConstituents(nullptr, from) {}
+  inline SectorConstituents(SectorConstituents&& from) noexcept
+      : SectorConstituents(nullptr, std::move(from)) {}
+  inline SectorConstituents& operator=(const SectorConstituents& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline SectorConstituents& operator=(SectorConstituents&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  inline ::google::protobuf::UnknownFieldSet* mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  static const ::google::protobuf::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::google::protobuf::Descriptor* GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  static const ::google::protobuf::Reflection* GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  static const SectorConstituents& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const SectorConstituents* internal_default_instance() {
+    return reinterpret_cast<const SectorConstituents*>(
+        &_SectorConstituents_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 15;
+  friend void swap(SectorConstituents& a, SectorConstituents& b) { a.Swap(&b); }
+  inline void Swap(SectorConstituents* other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(SectorConstituents* other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  SectorConstituents* New(::google::protobuf::Arena* arena = nullptr) const {
+    return ::google::protobuf::Message::DefaultConstruct<SectorConstituents>(arena);
+  }
+  using ::google::protobuf::Message::CopyFrom;
+  void CopyFrom(const SectorConstituents& from);
+  using ::google::protobuf::Message::MergeFrom;
+  void MergeFrom(const SectorConstituents& from) { SectorConstituents::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(
+      ::google::protobuf::MessageLite& to_msg,
+      const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  static ::uint8_t* _InternalSerialize(
+      const MessageLite& msg, ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream);
+
+  public:
+  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  ::size_t ByteSizeLong() const final;
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(SectorConstituents* other);
+ private:
+  template <typename T>
+  friend ::absl::string_view(
+      ::google::protobuf::internal::GetAnyMessageName)();
+  static ::absl::string_view FullMessageName() { return "hqmarket.market.v1.SectorConstituents"; }
+
+ protected:
+  explicit SectorConstituents(::google::protobuf::Arena* arena);
+  SectorConstituents(::google::protobuf::Arena* arena, const SectorConstituents& from);
+  SectorConstituents(::google::protobuf::Arena* arena, SectorConstituents&& from) noexcept
+      : SectorConstituents(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* GetClassData() const PROTOBUF_FINAL;
+  static void* PlacementNew_(const void*, void* mem,
+                             ::google::protobuf::Arena* arena);
+  static constexpr auto InternalNewImpl_();
+  static const ::google::protobuf::internal::ClassDataFull _class_data_;
+
+ public:
+  ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kSecuritiesFieldNumber = 3,
+    kSourceFieldNumber = 5,
+    kSectorFieldNumber = 2,
+    kSnapshotTimeMsFieldNumber = 4,
+    kTypeFieldNumber = 1,
+  };
+  // repeated .hqmarket.market.v1.SecurityInfo securities = 3;
+  int securities_size() const;
+  private:
+  int _internal_securities_size() const;
+
+  public:
+  void clear_securities() ;
+  ::hqmarket::market::v1::SecurityInfo* mutable_securities(int index);
+  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* mutable_securities();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& _internal_securities() const;
+  ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>* _internal_mutable_securities();
+  public:
+  const ::hqmarket::market::v1::SecurityInfo& securities(int index) const;
+  ::hqmarket::market::v1::SecurityInfo* add_securities();
+  const ::google::protobuf::RepeatedPtrField<::hqmarket::market::v1::SecurityInfo>& securities() const;
+  // string source = 5;
+  void clear_source() ;
+  const std::string& source() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_source(Arg_&& arg, Args_... args);
+  std::string* mutable_source();
+  PROTOBUF_NODISCARD std::string* release_source();
+  void set_allocated_source(std::string* value);
+
+  private:
+  const std::string& _internal_source() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_source(
+      const std::string& value);
+  std::string* _internal_mutable_source();
+
+  public:
+  // .hqmarket.market.v1.SectorInfo sector = 2;
+  bool has_sector() const;
+  void clear_sector() ;
+  const ::hqmarket::market::v1::SectorInfo& sector() const;
+  PROTOBUF_NODISCARD ::hqmarket::market::v1::SectorInfo* release_sector();
+  ::hqmarket::market::v1::SectorInfo* mutable_sector();
+  void set_allocated_sector(::hqmarket::market::v1::SectorInfo* value);
+  void unsafe_arena_set_allocated_sector(::hqmarket::market::v1::SectorInfo* value);
+  ::hqmarket::market::v1::SectorInfo* unsafe_arena_release_sector();
+
+  private:
+  const ::hqmarket::market::v1::SectorInfo& _internal_sector() const;
+  ::hqmarket::market::v1::SectorInfo* _internal_mutable_sector();
+
+  public:
+  // int64 snapshot_time_ms = 4;
+  void clear_snapshot_time_ms() ;
+  ::int64_t snapshot_time_ms() const;
+  void set_snapshot_time_ms(::int64_t value);
+
+  private:
+  ::int64_t _internal_snapshot_time_ms() const;
+  void _internal_set_snapshot_time_ms(::int64_t value);
+
+  public:
+  // .hqmarket.market.v1.SectorType type = 1;
+  void clear_type() ;
+  ::hqmarket::market::v1::SectorType type() const;
+  void set_type(::hqmarket::market::v1::SectorType value);
+
+  private:
+  ::hqmarket::market::v1::SectorType _internal_type() const;
+  void _internal_set_type(::hqmarket::market::v1::SectorType value);
+
+  public:
+  // @@protoc_insertion_point(class_scope:hqmarket.market.v1.SectorConstituents)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<
+      3, 5, 2,
+      52, 2>
+      _table_;
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(
+        ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena);
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena, const Impl_& from,
+                          const SectorConstituents& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::RepeatedPtrField< ::hqmarket::market::v1::SecurityInfo > securities_;
+    ::google::protobuf::internal::ArenaStringPtr source_;
+    ::hqmarket::market::v1::SectorInfo* sector_;
+    ::int64_t snapshot_time_ms_;
+    int type_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_v1_2fmarket_2eproto;
+};
 
 // ===================================================================
 
@@ -5474,6 +5539,190 @@ inline ::google::protobuf::RepeatedPtrField<std::string>*
 SecurityInfo::_internal_mutable_pinyin_short_aliases() {
   ::google::protobuf::internal::TSanRead(&_impl_);
   return &_impl_.pinyin_short_aliases_;
+}
+
+// int64 reference_pre_close = 6;
+inline void SecurityInfo::clear_reference_pre_close() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.reference_pre_close_ = ::int64_t{0};
+}
+inline ::int64_t SecurityInfo::reference_pre_close() const {
+  // @@protoc_insertion_point(field_get:hqmarket.market.v1.SecurityInfo.reference_pre_close)
+  return _internal_reference_pre_close();
+}
+inline void SecurityInfo::set_reference_pre_close(::int64_t value) {
+  _internal_set_reference_pre_close(value);
+  // @@protoc_insertion_point(field_set:hqmarket.market.v1.SecurityInfo.reference_pre_close)
+}
+inline ::int64_t SecurityInfo::_internal_reference_pre_close() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.reference_pre_close_;
+}
+inline void SecurityInfo::_internal_set_reference_pre_close(::int64_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.reference_pre_close_ = value;
+}
+
+// int64 limit_up = 7;
+inline void SecurityInfo::clear_limit_up() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.limit_up_ = ::int64_t{0};
+}
+inline ::int64_t SecurityInfo::limit_up() const {
+  // @@protoc_insertion_point(field_get:hqmarket.market.v1.SecurityInfo.limit_up)
+  return _internal_limit_up();
+}
+inline void SecurityInfo::set_limit_up(::int64_t value) {
+  _internal_set_limit_up(value);
+  // @@protoc_insertion_point(field_set:hqmarket.market.v1.SecurityInfo.limit_up)
+}
+inline ::int64_t SecurityInfo::_internal_limit_up() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.limit_up_;
+}
+inline void SecurityInfo::_internal_set_limit_up(::int64_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.limit_up_ = value;
+}
+
+// int64 limit_down = 8;
+inline void SecurityInfo::clear_limit_down() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.limit_down_ = ::int64_t{0};
+}
+inline ::int64_t SecurityInfo::limit_down() const {
+  // @@protoc_insertion_point(field_get:hqmarket.market.v1.SecurityInfo.limit_down)
+  return _internal_limit_down();
+}
+inline void SecurityInfo::set_limit_down(::int64_t value) {
+  _internal_set_limit_down(value);
+  // @@protoc_insertion_point(field_set:hqmarket.market.v1.SecurityInfo.limit_down)
+}
+inline ::int64_t SecurityInfo::_internal_limit_down() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.limit_down_;
+}
+inline void SecurityInfo::_internal_set_limit_down(::int64_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.limit_down_ = value;
+}
+
+// bool no_price_limit = 9;
+inline void SecurityInfo::clear_no_price_limit() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.no_price_limit_ = false;
+}
+inline bool SecurityInfo::no_price_limit() const {
+  // @@protoc_insertion_point(field_get:hqmarket.market.v1.SecurityInfo.no_price_limit)
+  return _internal_no_price_limit();
+}
+inline void SecurityInfo::set_no_price_limit(bool value) {
+  _internal_set_no_price_limit(value);
+  // @@protoc_insertion_point(field_set:hqmarket.market.v1.SecurityInfo.no_price_limit)
+}
+inline bool SecurityInfo::_internal_no_price_limit() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.no_price_limit_;
+}
+inline void SecurityInfo::_internal_set_no_price_limit(bool value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.no_price_limit_ = value;
+}
+
+// .hqmarket.market.v1.QuoteData quote = 10;
+inline bool SecurityInfo::has_quote() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000002u) != 0;
+  PROTOBUF_ASSUME(!value || _impl_.quote_ != nullptr);
+  return value;
+}
+inline void SecurityInfo::clear_quote() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.quote_ != nullptr) _impl_.quote_->Clear();
+  _impl_._has_bits_[0] &= ~0x00000002u;
+}
+inline const ::hqmarket::market::v1::QuoteData& SecurityInfo::_internal_quote() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  const ::hqmarket::market::v1::QuoteData* p = _impl_.quote_;
+  return p != nullptr ? *p : reinterpret_cast<const ::hqmarket::market::v1::QuoteData&>(::hqmarket::market::v1::_QuoteData_default_instance_);
+}
+inline const ::hqmarket::market::v1::QuoteData& SecurityInfo::quote() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:hqmarket.market.v1.SecurityInfo.quote)
+  return _internal_quote();
+}
+inline void SecurityInfo::unsafe_arena_set_allocated_quote(::hqmarket::market::v1::QuoteData* value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (GetArena() == nullptr) {
+    delete reinterpret_cast<::google::protobuf::MessageLite*>(_impl_.quote_);
+  }
+  _impl_.quote_ = reinterpret_cast<::hqmarket::market::v1::QuoteData*>(value);
+  if (value != nullptr) {
+    _impl_._has_bits_[0] |= 0x00000002u;
+  } else {
+    _impl_._has_bits_[0] &= ~0x00000002u;
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:hqmarket.market.v1.SecurityInfo.quote)
+}
+inline ::hqmarket::market::v1::QuoteData* SecurityInfo::release_quote() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+
+  _impl_._has_bits_[0] &= ~0x00000002u;
+  ::hqmarket::market::v1::QuoteData* released = _impl_.quote_;
+  _impl_.quote_ = nullptr;
+  if (::google::protobuf::internal::DebugHardenForceCopyInRelease()) {
+    auto* old = reinterpret_cast<::google::protobuf::MessageLite*>(released);
+    released = ::google::protobuf::internal::DuplicateIfNonNull(released);
+    if (GetArena() == nullptr) {
+      delete old;
+    }
+  } else {
+    if (GetArena() != nullptr) {
+      released = ::google::protobuf::internal::DuplicateIfNonNull(released);
+    }
+  }
+  return released;
+}
+inline ::hqmarket::market::v1::QuoteData* SecurityInfo::unsafe_arena_release_quote() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:hqmarket.market.v1.SecurityInfo.quote)
+
+  _impl_._has_bits_[0] &= ~0x00000002u;
+  ::hqmarket::market::v1::QuoteData* temp = _impl_.quote_;
+  _impl_.quote_ = nullptr;
+  return temp;
+}
+inline ::hqmarket::market::v1::QuoteData* SecurityInfo::_internal_mutable_quote() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.quote_ == nullptr) {
+    auto* p = ::google::protobuf::Message::DefaultConstruct<::hqmarket::market::v1::QuoteData>(GetArena());
+    _impl_.quote_ = reinterpret_cast<::hqmarket::market::v1::QuoteData*>(p);
+  }
+  return _impl_.quote_;
+}
+inline ::hqmarket::market::v1::QuoteData* SecurityInfo::mutable_quote() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  _impl_._has_bits_[0] |= 0x00000002u;
+  ::hqmarket::market::v1::QuoteData* _msg = _internal_mutable_quote();
+  // @@protoc_insertion_point(field_mutable:hqmarket.market.v1.SecurityInfo.quote)
+  return _msg;
+}
+inline void SecurityInfo::set_allocated_quote(::hqmarket::market::v1::QuoteData* value) {
+  ::google::protobuf::Arena* message_arena = GetArena();
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (message_arena == nullptr) {
+    delete (_impl_.quote_);
+  }
+
+  if (value != nullptr) {
+    ::google::protobuf::Arena* submessage_arena = (value)->GetArena();
+    if (message_arena != submessage_arena) {
+      value = ::google::protobuf::internal::GetOwnedMessage(message_arena, value, submessage_arena);
+    }
+    _impl_._has_bits_[0] |= 0x00000002u;
+  } else {
+    _impl_._has_bits_[0] &= ~0x00000002u;
+  }
+
+  _impl_.quote_ = reinterpret_cast<::hqmarket::market::v1::QuoteData*>(value);
+  // @@protoc_insertion_point(field_set_allocated:hqmarket.market.v1.SecurityInfo.quote)
 }
 
 // -------------------------------------------------------------------

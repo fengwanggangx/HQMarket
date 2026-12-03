@@ -242,39 +242,6 @@ struct SubscriptionResultDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SubscriptionResultDefaultTypeInternal _SubscriptionResult_default_instance_;
 
-inline constexpr SecurityInfo::Impl_::Impl_(
-    ::_pbi::ConstantInitialized) noexcept
-      : _cached_size_{0},
-        pinyin_full_aliases_{},
-        pinyin_short_aliases_{},
-        name_(
-            &::google::protobuf::internal::fixed_address_empty_string,
-            ::_pbi::ConstantInitialized()),
-        status_(
-            &::google::protobuf::internal::fixed_address_empty_string,
-            ::_pbi::ConstantInitialized()),
-        security_{nullptr} {}
-
-template <typename>
-PROTOBUF_CONSTEXPR SecurityInfo::SecurityInfo(::_pbi::ConstantInitialized)
-#if defined(PROTOBUF_CUSTOM_VTABLE)
-    : ::google::protobuf::Message(_class_data_.base()),
-#else   // PROTOBUF_CUSTOM_VTABLE
-    : ::google::protobuf::Message(),
-#endif  // PROTOBUF_CUSTOM_VTABLE
-      _impl_(::_pbi::ConstantInitialized()) {
-}
-struct SecurityInfoDefaultTypeInternal {
-  PROTOBUF_CONSTEXPR SecurityInfoDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
-  ~SecurityInfoDefaultTypeInternal() {}
-  union {
-    SecurityInfo _instance;
-  };
-};
-
-PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
-    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SecurityInfoDefaultTypeInternal _SecurityInfo_default_instance_;
-
 inline constexpr SectorInfo::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
       : _cached_size_{0},
@@ -459,14 +426,26 @@ struct SubscriptionAckDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SubscriptionAckDefaultTypeInternal _SubscriptionAck_default_instance_;
 
-inline constexpr SecurityList::Impl_::Impl_(
+inline constexpr SecurityInfo::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
-      : securities_{},
-        version_{::int64_t{0}},
-        _cached_size_{0} {}
+      : _cached_size_{0},
+        pinyin_full_aliases_{},
+        pinyin_short_aliases_{},
+        name_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        status_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        security_{nullptr},
+        quote_{nullptr},
+        reference_pre_close_{::int64_t{0}},
+        limit_up_{::int64_t{0}},
+        limit_down_{::int64_t{0}},
+        no_price_limit_{false} {}
 
 template <typename>
-PROTOBUF_CONSTEXPR SecurityList::SecurityList(::_pbi::ConstantInitialized)
+PROTOBUF_CONSTEXPR SecurityInfo::SecurityInfo(::_pbi::ConstantInitialized)
 #if defined(PROTOBUF_CUSTOM_VTABLE)
     : ::google::protobuf::Message(_class_data_.base()),
 #else   // PROTOBUF_CUSTOM_VTABLE
@@ -474,16 +453,16 @@ PROTOBUF_CONSTEXPR SecurityList::SecurityList(::_pbi::ConstantInitialized)
 #endif  // PROTOBUF_CUSTOM_VTABLE
       _impl_(::_pbi::ConstantInitialized()) {
 }
-struct SecurityListDefaultTypeInternal {
-  PROTOBUF_CONSTEXPR SecurityListDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
-  ~SecurityListDefaultTypeInternal() {}
+struct SecurityInfoDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR SecurityInfoDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~SecurityInfoDefaultTypeInternal() {}
   union {
-    SecurityList _instance;
+    SecurityInfo _instance;
   };
 };
 
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
-    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SecurityListDefaultTypeInternal _SecurityList_default_instance_;
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SecurityInfoDefaultTypeInternal _SecurityInfo_default_instance_;
 
 inline constexpr SectorList::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
@@ -514,37 +493,6 @@ struct SectorListDefaultTypeInternal {
 
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SectorListDefaultTypeInternal _SectorList_default_instance_;
-
-inline constexpr SectorConstituents::Impl_::Impl_(
-    ::_pbi::ConstantInitialized) noexcept
-      : _cached_size_{0},
-        securities_{},
-        source_(
-            &::google::protobuf::internal::fixed_address_empty_string,
-            ::_pbi::ConstantInitialized()),
-        sector_{nullptr},
-        snapshot_time_ms_{::int64_t{0}},
-        type_{static_cast< ::hqmarket::market::v1::SectorType >(0)} {}
-
-template <typename>
-PROTOBUF_CONSTEXPR SectorConstituents::SectorConstituents(::_pbi::ConstantInitialized)
-#if defined(PROTOBUF_CUSTOM_VTABLE)
-    : ::google::protobuf::Message(_class_data_.base()),
-#else   // PROTOBUF_CUSTOM_VTABLE
-    : ::google::protobuf::Message(),
-#endif  // PROTOBUF_CUSTOM_VTABLE
-      _impl_(::_pbi::ConstantInitialized()) {
-}
-struct SectorConstituentsDefaultTypeInternal {
-  PROTOBUF_CONSTEXPR SectorConstituentsDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
-  ~SectorConstituentsDefaultTypeInternal() {}
-  union {
-    SectorConstituents _instance;
-  };
-};
-
-PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
-    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SectorConstituentsDefaultTypeInternal _SectorConstituents_default_instance_;
 
 inline constexpr QueryResponse::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
@@ -615,6 +563,63 @@ struct MarketSnapshotPageDefaultTypeInternal {
 
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 MarketSnapshotPageDefaultTypeInternal _MarketSnapshotPage_default_instance_;
+
+inline constexpr SecurityList::Impl_::Impl_(
+    ::_pbi::ConstantInitialized) noexcept
+      : securities_{},
+        version_{::int64_t{0}},
+        _cached_size_{0} {}
+
+template <typename>
+PROTOBUF_CONSTEXPR SecurityList::SecurityList(::_pbi::ConstantInitialized)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : ::google::protobuf::Message(_class_data_.base()),
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : ::google::protobuf::Message(),
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      _impl_(::_pbi::ConstantInitialized()) {
+}
+struct SecurityListDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR SecurityListDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~SecurityListDefaultTypeInternal() {}
+  union {
+    SecurityList _instance;
+  };
+};
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SecurityListDefaultTypeInternal _SecurityList_default_instance_;
+
+inline constexpr SectorConstituents::Impl_::Impl_(
+    ::_pbi::ConstantInitialized) noexcept
+      : _cached_size_{0},
+        securities_{},
+        source_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        sector_{nullptr},
+        snapshot_time_ms_{::int64_t{0}},
+        type_{static_cast< ::hqmarket::market::v1::SectorType >(0)} {}
+
+template <typename>
+PROTOBUF_CONSTEXPR SectorConstituents::SectorConstituents(::_pbi::ConstantInitialized)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : ::google::protobuf::Message(_class_data_.base()),
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : ::google::protobuf::Message(),
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      _impl_(::_pbi::ConstantInitialized()) {
+}
+struct SectorConstituentsDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR SectorConstituentsDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~SectorConstituentsDefaultTypeInternal() {}
+  union {
+    SectorConstituents _instance;
+  };
+};
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SectorConstituentsDefaultTypeInternal _SectorConstituents_default_instance_;
 }  // namespace v1
 }  // namespace market
 }  // namespace hqmarket
@@ -647,11 +652,21 @@ const ::uint32_t
         PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.status_),
         PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.pinyin_full_aliases_),
         PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.pinyin_short_aliases_),
+        PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.reference_pre_close_),
+        PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.limit_up_),
+        PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.limit_down_),
+        PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.no_price_limit_),
+        PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityInfo, _impl_.quote_),
         0,
         ~0u,
         ~0u,
         ~0u,
         ~0u,
+        ~0u,
+        ~0u,
+        ~0u,
+        ~0u,
+        1,
         ~0u,  // no _has_bits_
         PROTOBUF_FIELD_OFFSET(::hqmarket::market::v1::SecurityList, _internal_metadata_),
         ~0u,  // no _extensions_
@@ -979,23 +994,23 @@ const ::uint32_t
 static const ::_pbi::MigrationSchema
     schemas[] ABSL_ATTRIBUTE_SECTION_VARIABLE(protodesc_cold) = {
         {0, -1, -1, sizeof(::hqmarket::market::v1::Security)},
-        {10, 23, -1, sizeof(::hqmarket::market::v1::SecurityInfo)},
-        {28, -1, -1, sizeof(::hqmarket::market::v1::SecurityList)},
-        {38, -1, -1, sizeof(::hqmarket::market::v1::PriceLevel)},
-        {49, 61, -1, sizeof(::hqmarket::market::v1::SubscriptionResult)},
-        {65, -1, -1, sizeof(::hqmarket::market::v1::SubscriptionAck)},
-        {74, 95, -1, sizeof(::hqmarket::market::v1::QuoteData)},
-        {108, 123, -1, sizeof(::hqmarket::market::v1::DepthData)},
-        {130, 145, -1, sizeof(::hqmarket::market::v1::TradeData)},
-        {152, 176, -1, sizeof(::hqmarket::market::v1::BarData)},
-        {192, -1, -1, sizeof(::hqmarket::market::v1::MarketStatusData)},
-        {203, -1, -1, sizeof(::hqmarket::market::v1::ProviderStatusData)},
-        {214, 227, -1, sizeof(::hqmarket::market::v1::QueryResponse)},
-        {232, 251, -1, sizeof(::hqmarket::market::v1::SectorInfo)},
-        {262, -1, -1, sizeof(::hqmarket::market::v1::SectorList)},
-        {274, 287, -1, sizeof(::hqmarket::market::v1::SectorConstituents)},
-        {292, 306, -1, sizeof(::hqmarket::market::v1::MarketSnapshotQuery)},
-        {312, 335, -1, sizeof(::hqmarket::market::v1::MarketSnapshotPage)},
+        {10, 28, -1, sizeof(::hqmarket::market::v1::SecurityInfo)},
+        {38, -1, -1, sizeof(::hqmarket::market::v1::SecurityList)},
+        {48, -1, -1, sizeof(::hqmarket::market::v1::PriceLevel)},
+        {59, 71, -1, sizeof(::hqmarket::market::v1::SubscriptionResult)},
+        {75, -1, -1, sizeof(::hqmarket::market::v1::SubscriptionAck)},
+        {84, 105, -1, sizeof(::hqmarket::market::v1::QuoteData)},
+        {118, 133, -1, sizeof(::hqmarket::market::v1::DepthData)},
+        {140, 155, -1, sizeof(::hqmarket::market::v1::TradeData)},
+        {162, 186, -1, sizeof(::hqmarket::market::v1::BarData)},
+        {202, -1, -1, sizeof(::hqmarket::market::v1::MarketStatusData)},
+        {213, -1, -1, sizeof(::hqmarket::market::v1::ProviderStatusData)},
+        {224, 237, -1, sizeof(::hqmarket::market::v1::QueryResponse)},
+        {242, 261, -1, sizeof(::hqmarket::market::v1::SectorInfo)},
+        {272, -1, -1, sizeof(::hqmarket::market::v1::SectorList)},
+        {284, 297, -1, sizeof(::hqmarket::market::v1::SectorConstituents)},
+        {302, 316, -1, sizeof(::hqmarket::market::v1::MarketSnapshotQuery)},
+        {322, 345, -1, sizeof(::hqmarket::market::v1::MarketSnapshotPage)},
 };
 static const ::_pb::Message* const file_default_instances[] = {
     &::hqmarket::market::v1::_Security_default_instance_._instance,
@@ -1021,105 +1036,108 @@ const char descriptor_table_protodef_v1_2fmarket_2eproto[] ABSL_ATTRIBUTE_SECTIO
     protodesc_cold) = {
     "\n\017v1/market.proto\022\022hqmarket.market.v1\"J\n"
     "\010Security\022\016\n\006symbol\030\001 \001(\t\022.\n\010exchange\030\002 "
-    "\001(\0162\034.hqmarket.market.v1.Exchange\"\227\001\n\014Se"
+    "\001(\0162\034.hqmarket.market.v1.Exchange\"\240\002\n\014Se"
     "curityInfo\022.\n\010security\030\001 \001(\0132\034.hqmarket."
     "market.v1.Security\022\014\n\004name\030\002 \001(\t\022\016\n\006stat"
     "us\030\003 \001(\t\022\033\n\023pinyin_full_aliases\030\004 \003(\t\022\034\n"
-    "\024pinyin_short_aliases\030\005 \003(\t\"U\n\014SecurityL"
-    "ist\0224\n\nsecurities\030\001 \003(\0132 .hqmarket.marke"
-    "t.v1.SecurityInfo\022\017\n\007version\030\002 \001(\003\"@\n\nPr"
-    "iceLevel\022\r\n\005price\030\001 \001(\003\022\016\n\006volume\030\002 \001(\003\022"
-    "\023\n\013price_scale\030\003 \001(\005\"\224\001\n\022SubscriptionRes"
-    "ult\022.\n\010security\030\001 \001(\0132\034.hqmarket.market."
-    "v1.Security\022,\n\007channel\030\002 \001(\0162\033.hqmarket."
-    "market.v1.Channel\022\020\n\010accepted\030\003 \001(\010\022\016\n\006r"
-    "eason\030\004 \001(\t\"J\n\017SubscriptionAck\0227\n\007result"
-    "s\030\001 \003(\0132&.hqmarket.market.v1.Subscriptio"
-    "nResult\"\246\002\n\tQuoteData\022.\n\010security\030\001 \001(\0132"
-    "\034.hqmarket.market.v1.Security\022\030\n\020exchang"
-    "e_time_ms\030\002 \001(\003\022\027\n\017receive_time_ms\030\003 \001(\003"
-    "\022\022\n\nlast_price\030\004 \001(\003\022\022\n\nopen_price\030\005 \001(\003"
-    "\022\022\n\nhigh_price\030\006 \001(\003\022\021\n\tlow_price\030\007 \001(\003\022"
-    "\021\n\tpre_close\030\010 \001(\003\022\016\n\006volume\030\t \001(\003\022\020\n\010tu"
-    "rnover\030\n \001(\003\022\023\n\013price_scale\030\013 \001(\005\022\016\n\006sou"
-    "rce\030\014 \001(\t\022\r\n\005stale\030\r \001(\010\"\351\001\n\tDepthData\022."
+    "\024pinyin_short_aliases\030\005 \003(\t\022\033\n\023reference"
+    "_pre_close\030\006 \001(\003\022\020\n\010limit_up\030\007 \001(\003\022\022\n\nli"
+    "mit_down\030\010 \001(\003\022\026\n\016no_price_limit\030\t \001(\010\022,"
+    "\n\005quote\030\n \001(\0132\035.hqmarket.market.v1.Quote"
+    "Data\"U\n\014SecurityList\0224\n\nsecurities\030\001 \003(\013"
+    "2 .hqmarket.market.v1.SecurityInfo\022\017\n\007ve"
+    "rsion\030\002 \001(\003\"@\n\nPriceLevel\022\r\n\005price\030\001 \001(\003"
+    "\022\016\n\006volume\030\002 \001(\003\022\023\n\013price_scale\030\003 \001(\005\"\224\001"
+    "\n\022SubscriptionResult\022.\n\010security\030\001 \001(\0132\034"
+    ".hqmarket.market.v1.Security\022,\n\007channel\030"
+    "\002 \001(\0162\033.hqmarket.market.v1.Channel\022\020\n\010ac"
+    "cepted\030\003 \001(\010\022\016\n\006reason\030\004 \001(\t\"J\n\017Subscrip"
+    "tionAck\0227\n\007results\030\001 \003(\0132&.hqmarket.mark"
+    "et.v1.SubscriptionResult\"\246\002\n\tQuoteData\022."
     "\n\010security\030\001 \001(\0132\034.hqmarket.market.v1.Se"
     "curity\022\030\n\020exchange_time_ms\030\002 \001(\003\022\027\n\017rece"
-    "ive_time_ms\030\003 \001(\003\022,\n\004bids\030\004 \003(\0132\036.hqmark"
-    "et.market.v1.PriceLevel\022,\n\004asks\030\005 \003(\0132\036."
-    "hqmarket.market.v1.PriceLevel\022\016\n\006source\030"
-    "\006 \001(\t\022\r\n\005stale\030\007 \001(\010\"\253\001\n\tTradeData\022.\n\010se"
-    "curity\030\001 \001(\0132\034.hqmarket.market.v1.Securi"
-    "ty\022\030\n\020exchange_time_ms\030\002 \001(\003\022\r\n\005price\030\003 "
-    "\001(\003\022\016\n\006volume\030\004 \001(\003\022\023\n\013price_scale\030\005 \001(\005"
-    "\022\020\n\010trade_id\030\006 \001(\t\022\016\n\006source\030\007 \001(\t\"\376\002\n\007B"
-    "arData\022\023\n\013end_time_ms\030\r \001(\003\022\021\n\tcompleted"
-    "\030\016 \001(\010\022\024\n\014data_version\030\017 \001(\004\022\025\n\rbasis_ve"
-    "rsion\030\020 \001(\t\022.\n\010security\030\001 \001(\0132\034.hqmarket"
-    ".market.v1.Security\022,\n\007channel\030\002 \001(\0162\033.h"
-    "qmarket.market.v1.Channel\022\025\n\rbegin_time_"
-    "ms\030\003 \001(\003\022\022\n\nopen_price\030\004 \001(\003\022\022\n\nhigh_pri"
-    "ce\030\005 \001(\003\022\021\n\tlow_price\030\006 \001(\003\022\023\n\013close_pri"
-    "ce\030\007 \001(\003\022\016\n\006volume\030\010 \001(\003\022\020\n\010turnover\030\t \001"
-    "(\003\022\023\n\013price_scale\030\n \001(\005\022\022\n\nadjustment\030\013 "
-    "\001(\t\022\016\n\006source\030\014 \001(\t\"l\n\020MarketStatusData\022"
-    ".\n\010exchange\030\001 \001(\0162\034.hqmarket.market.v1.E"
-    "xchange\022\016\n\006status\030\002 \001(\t\022\030\n\020exchange_time"
-    "_ms\030\003 \001(\003\"G\n\022ProviderStatusData\022\020\n\010provi"
-    "der\030\001 \001(\t\022\017\n\007healthy\030\002 \001(\010\022\016\n\006detail\030\003 \001"
-    "(\t\"\325\001\n\rQueryResponse\022.\n\010security\030\001 \001(\0132\034"
-    ".hqmarket.market.v1.Security\022,\n\007channel\030"
-    "\002 \001(\0162\033.hqmarket.market.v1.Channel\022,\n\005qu"
-    "ote\030\003 \001(\0132\035.hqmarket.market.v1.QuoteData"
-    "\022)\n\004bars\030\004 \003(\0132\033.hqmarket.market.v1.BarD"
-    "ata\022\r\n\005found\030\005 \001(\010\"\226\002\n\nSectorInfo\022\014\n\004cod"
-    "e\030\001 \001(\t\022\014\n\004name\030\002 \001(\t\022\026\n\016change_percent\030"
-    "\003 \001(\003\022\025\n\rpercent_scale\030\004 \001(\005\022\024\n\014rising_c"
-    "ount\030\005 \001(\005\022\025\n\rfalling_count\030\006 \001(\005\022\022\n\nfla"
-    "t_count\030\007 \001(\005\022\024\n\014member_count\030\010 \001(\005\0226\n\020l"
-    "eading_security\030\t \001(\0132\034.hqmarket.market."
-    "v1.Security\022\024\n\014leading_name\030\n \001(\t\022\030\n\020sna"
-    "pshot_time_ms\030\013 \001(\003\"\225\001\n\nSectorList\022,\n\004ty"
-    "pe\030\001 \001(\0162\036.hqmarket.market.v1.SectorType"
-    "\022/\n\007sectors\030\002 \003(\0132\036.hqmarket.market.v1.S"
-    "ectorInfo\022\030\n\020snapshot_time_ms\030\003 \001(\003\022\016\n\006s"
-    "ource\030\004 \001(\t\"\322\001\n\022SectorConstituents\022,\n\004ty"
-    "pe\030\001 \001(\0162\036.hqmarket.market.v1.SectorType"
-    "\022.\n\006sector\030\002 \001(\0132\036.hqmarket.market.v1.Se"
-    "ctorInfo\0224\n\nsecurities\030\003 \003(\0132 .hqmarket."
-    "market.v1.SecurityInfo\022\030\n\020snapshot_time_"
-    "ms\030\004 \001(\003\022\016\n\006source\030\005 \001(\t\"\211\001\n\023MarketSnaps"
-    "hotQuery\022\017\n\007version\030\001 \001(\004\022\016\n\006offset\030\002 \001("
-    "\r\022\022\n\005limit\030\003 \001(\rH\000\210\001\001\022\r\n\005board\030\004 \001(\t\022\r\n\005"
-    "scope\030\005 \001(\t\022\025\n\rallow_partial\030\006 \001(\010B\010\n\006_l"
-    "imit\"\204\003\n\022MarketSnapshotPage\022\016\n\006status\030\001 "
-    "\001(\t\022\017\n\007version\030\002 \001(\004\022\020\n\010expected\030\003 \001(\004\022\020"
-    "\n\010received\030\004 \001(\004\022\017\n\007missing\030\005 \001(\004\022\030\n\020con"
-    "firmed_halted\030\006 \001(\004\022\035\n\025unknown_exchange_"
-    "time\030\007 \001(\004\022\025\n\rstarted_at_ms\030\010 \001(\003\022\026\n\016fin"
-    "ished_at_ms\030\t \001(\003\022\017\n\007partial\030\n \001(\010\022\032\n\022di"
-    "rectory_verified\030\013 \001(\010\022\022\n\nprior_date\030\014 \001"
-    "(\010\022\030\n\013next_offset\030\r \001(\004H\000\210\001\001\022-\n\006quotes\030\016"
-    " \003(\0132\035.hqmarket.market.v1.QuoteData\022\026\n\016t"
-    "urnover_scale\030\017 \001(\005B\016\n\014_next_offset*\247\001\n\010"
-    "Exchange\022\030\n\024EXCHANGE_UNSPECIFIED\020\000\022\007\n\003SS"
-    "E\020\001\022\010\n\004SZSE\020\002\022\007\n\003BSE\020\003\022\010\n\004HKEX\020\004\022\t\n\005CFFE"
-    "X\020\005\022\010\n\004SHFE\020\006\022\007\n\003DCE\020\007\022\010\n\004CZCE\020\010\022\007\n\003INE\020"
-    "\t\022\010\n\004GFEX\020\n\022\n\n\006NASDAQ\020\013\022\010\n\004NYSE\020\014\022\n\n\006CRY"
-    "PTO\020\r*\236\001\n\007Channel\022\027\n\023CHANNEL_UNSPECIFIED"
-    "\020\000\022\021\n\rCHANNEL_QUOTE\020\001\022\021\n\rCHANNEL_DEPTH\020\002"
-    "\022\021\n\rCHANNEL_TRADE\020\003\022\022\n\016CHANNEL_BAR_1M\020\004\022"
-    "\022\n\016CHANNEL_BAR_1D\020\005\022\031\n\025CHANNEL_MARKET_ST"
-    "ATUS\020\006*t\n\nSectorType\022\033\n\027SECTOR_TYPE_UNSP"
-    "ECIFIED\020\000\022\030\n\024SECTOR_TYPE_INDUSTRY\020\001\022\027\n\023S"
-    "ECTOR_TYPE_CONCEPT\020\002\022\026\n\022SECTOR_TYPE_REGI"
-    "ON\020\003b\006proto3"
+    "ive_time_ms\030\003 \001(\003\022\022\n\nlast_price\030\004 \001(\003\022\022\n"
+    "\nopen_price\030\005 \001(\003\022\022\n\nhigh_price\030\006 \001(\003\022\021\n"
+    "\tlow_price\030\007 \001(\003\022\021\n\tpre_close\030\010 \001(\003\022\016\n\006v"
+    "olume\030\t \001(\003\022\020\n\010turnover\030\n \001(\003\022\023\n\013price_s"
+    "cale\030\013 \001(\005\022\016\n\006source\030\014 \001(\t\022\r\n\005stale\030\r \001("
+    "\010\"\351\001\n\tDepthData\022.\n\010security\030\001 \001(\0132\034.hqma"
+    "rket.market.v1.Security\022\030\n\020exchange_time"
+    "_ms\030\002 \001(\003\022\027\n\017receive_time_ms\030\003 \001(\003\022,\n\004bi"
+    "ds\030\004 \003(\0132\036.hqmarket.market.v1.PriceLevel"
+    "\022,\n\004asks\030\005 \003(\0132\036.hqmarket.market.v1.Pric"
+    "eLevel\022\016\n\006source\030\006 \001(\t\022\r\n\005stale\030\007 \001(\010\"\253\001"
+    "\n\tTradeData\022.\n\010security\030\001 \001(\0132\034.hqmarket"
+    ".market.v1.Security\022\030\n\020exchange_time_ms\030"
+    "\002 \001(\003\022\r\n\005price\030\003 \001(\003\022\016\n\006volume\030\004 \001(\003\022\023\n\013"
+    "price_scale\030\005 \001(\005\022\020\n\010trade_id\030\006 \001(\t\022\016\n\006s"
+    "ource\030\007 \001(\t\"\376\002\n\007BarData\022\023\n\013end_time_ms\030\r"
+    " \001(\003\022\021\n\tcompleted\030\016 \001(\010\022\024\n\014data_version\030"
+    "\017 \001(\004\022\025\n\rbasis_version\030\020 \001(\t\022.\n\010security"
+    "\030\001 \001(\0132\034.hqmarket.market.v1.Security\022,\n\007"
+    "channel\030\002 \001(\0162\033.hqmarket.market.v1.Chann"
+    "el\022\025\n\rbegin_time_ms\030\003 \001(\003\022\022\n\nopen_price\030"
+    "\004 \001(\003\022\022\n\nhigh_price\030\005 \001(\003\022\021\n\tlow_price\030\006"
+    " \001(\003\022\023\n\013close_price\030\007 \001(\003\022\016\n\006volume\030\010 \001("
+    "\003\022\020\n\010turnover\030\t \001(\003\022\023\n\013price_scale\030\n \001(\005"
+    "\022\022\n\nadjustment\030\013 \001(\t\022\016\n\006source\030\014 \001(\t\"l\n\020"
+    "MarketStatusData\022.\n\010exchange\030\001 \001(\0162\034.hqm"
+    "arket.market.v1.Exchange\022\016\n\006status\030\002 \001(\t"
+    "\022\030\n\020exchange_time_ms\030\003 \001(\003\"G\n\022ProviderSt"
+    "atusData\022\020\n\010provider\030\001 \001(\t\022\017\n\007healthy\030\002 "
+    "\001(\010\022\016\n\006detail\030\003 \001(\t\"\325\001\n\rQueryResponse\022.\n"
+    "\010security\030\001 \001(\0132\034.hqmarket.market.v1.Sec"
+    "urity\022,\n\007channel\030\002 \001(\0162\033.hqmarket.market"
+    ".v1.Channel\022,\n\005quote\030\003 \001(\0132\035.hqmarket.ma"
+    "rket.v1.QuoteData\022)\n\004bars\030\004 \003(\0132\033.hqmark"
+    "et.market.v1.BarData\022\r\n\005found\030\005 \001(\010\"\226\002\n\n"
+    "SectorInfo\022\014\n\004code\030\001 \001(\t\022\014\n\004name\030\002 \001(\t\022\026"
+    "\n\016change_percent\030\003 \001(\003\022\025\n\rpercent_scale\030"
+    "\004 \001(\005\022\024\n\014rising_count\030\005 \001(\005\022\025\n\rfalling_c"
+    "ount\030\006 \001(\005\022\022\n\nflat_count\030\007 \001(\005\022\024\n\014member"
+    "_count\030\010 \001(\005\0226\n\020leading_security\030\t \001(\0132\034"
+    ".hqmarket.market.v1.Security\022\024\n\014leading_"
+    "name\030\n \001(\t\022\030\n\020snapshot_time_ms\030\013 \001(\003\"\225\001\n"
+    "\nSectorList\022,\n\004type\030\001 \001(\0162\036.hqmarket.mar"
+    "ket.v1.SectorType\022/\n\007sectors\030\002 \003(\0132\036.hqm"
+    "arket.market.v1.SectorInfo\022\030\n\020snapshot_t"
+    "ime_ms\030\003 \001(\003\022\016\n\006source\030\004 \001(\t\"\322\001\n\022SectorC"
+    "onstituents\022,\n\004type\030\001 \001(\0162\036.hqmarket.mar"
+    "ket.v1.SectorType\022.\n\006sector\030\002 \001(\0132\036.hqma"
+    "rket.market.v1.SectorInfo\0224\n\nsecurities\030"
+    "\003 \003(\0132 .hqmarket.market.v1.SecurityInfo\022"
+    "\030\n\020snapshot_time_ms\030\004 \001(\003\022\016\n\006source\030\005 \001("
+    "\t\"\211\001\n\023MarketSnapshotQuery\022\017\n\007version\030\001 \001"
+    "(\004\022\016\n\006offset\030\002 \001(\r\022\022\n\005limit\030\003 \001(\rH\000\210\001\001\022\r"
+    "\n\005board\030\004 \001(\t\022\r\n\005scope\030\005 \001(\t\022\025\n\rallow_pa"
+    "rtial\030\006 \001(\010B\010\n\006_limit\"\204\003\n\022MarketSnapshot"
+    "Page\022\016\n\006status\030\001 \001(\t\022\017\n\007version\030\002 \001(\004\022\020\n"
+    "\010expected\030\003 \001(\004\022\020\n\010received\030\004 \001(\004\022\017\n\007mis"
+    "sing\030\005 \001(\004\022\030\n\020confirmed_halted\030\006 \001(\004\022\035\n\025"
+    "unknown_exchange_time\030\007 \001(\004\022\025\n\rstarted_a"
+    "t_ms\030\010 \001(\003\022\026\n\016finished_at_ms\030\t \001(\003\022\017\n\007pa"
+    "rtial\030\n \001(\010\022\032\n\022directory_verified\030\013 \001(\010\022"
+    "\022\n\nprior_date\030\014 \001(\010\022\030\n\013next_offset\030\r \001(\004"
+    "H\000\210\001\001\022-\n\006quotes\030\016 \003(\0132\035.hqmarket.market."
+    "v1.QuoteData\022\026\n\016turnover_scale\030\017 \001(\005B\016\n\014"
+    "_next_offset*\247\001\n\010Exchange\022\030\n\024EXCHANGE_UN"
+    "SPECIFIED\020\000\022\007\n\003SSE\020\001\022\010\n\004SZSE\020\002\022\007\n\003BSE\020\003\022"
+    "\010\n\004HKEX\020\004\022\t\n\005CFFEX\020\005\022\010\n\004SHFE\020\006\022\007\n\003DCE\020\007\022"
+    "\010\n\004CZCE\020\010\022\007\n\003INE\020\t\022\010\n\004GFEX\020\n\022\n\n\006NASDAQ\020\013"
+    "\022\010\n\004NYSE\020\014\022\n\n\006CRYPTO\020\r*\236\001\n\007Channel\022\027\n\023CH"
+    "ANNEL_UNSPECIFIED\020\000\022\021\n\rCHANNEL_QUOTE\020\001\022\021"
+    "\n\rCHANNEL_DEPTH\020\002\022\021\n\rCHANNEL_TRADE\020\003\022\022\n\016"
+    "CHANNEL_BAR_1M\020\004\022\022\n\016CHANNEL_BAR_1D\020\005\022\031\n\025"
+    "CHANNEL_MARKET_STATUS\020\006*t\n\nSectorType\022\033\n"
+    "\027SECTOR_TYPE_UNSPECIFIED\020\000\022\030\n\024SECTOR_TYP"
+    "E_INDUSTRY\020\001\022\027\n\023SECTOR_TYPE_CONCEPT\020\002\022\026\n"
+    "\022SECTOR_TYPE_REGION\020\003b\006proto3"
 };
 static ::absl::once_flag descriptor_table_v1_2fmarket_2eproto_once;
 PROTOBUF_CONSTINIT const ::_pbi::DescriptorTable descriptor_table_v1_2fmarket_2eproto = {
     false,
     false,
-    3772,
+    3909,
     descriptor_table_protodef_v1_2fmarket_2eproto,
     "v1/market.proto",
     &descriptor_table_v1_2fmarket_2eproto_once,
@@ -1465,6 +1483,16 @@ SecurityInfo::SecurityInfo(
   _impl_.security_ = (cached_has_bits & 0x00000001u) ? ::google::protobuf::Message::CopyConstruct<::hqmarket::market::v1::Security>(
                               arena, *from._impl_.security_)
                         : nullptr;
+  _impl_.quote_ = (cached_has_bits & 0x00000002u) ? ::google::protobuf::Message::CopyConstruct<::hqmarket::market::v1::QuoteData>(
+                              arena, *from._impl_.quote_)
+                        : nullptr;
+  ::memcpy(reinterpret_cast<char *>(&_impl_) +
+               offsetof(Impl_, reference_pre_close_),
+           reinterpret_cast<const char *>(&from._impl_) +
+               offsetof(Impl_, reference_pre_close_),
+           offsetof(Impl_, no_price_limit_) -
+               offsetof(Impl_, reference_pre_close_) +
+               sizeof(Impl_::no_price_limit_));
 
   // @@protoc_insertion_point(copy_constructor:hqmarket.market.v1.SecurityInfo)
 }
@@ -1479,7 +1507,12 @@ inline PROTOBUF_NDEBUG_INLINE SecurityInfo::Impl_::Impl_(
 
 inline void SecurityInfo::SharedCtor(::_pb::Arena* arena) {
   new (&_impl_) Impl_(internal_visibility(), arena);
-  _impl_.security_ = {};
+  ::memset(reinterpret_cast<char *>(&_impl_) +
+               offsetof(Impl_, security_),
+           0,
+           offsetof(Impl_, no_price_limit_) -
+               offsetof(Impl_, security_) +
+               sizeof(Impl_::no_price_limit_));
 }
 SecurityInfo::~SecurityInfo() {
   // @@protoc_insertion_point(destructor:hqmarket.market.v1.SecurityInfo)
@@ -1492,6 +1525,7 @@ inline void SecurityInfo::SharedDtor(MessageLite& self) {
   this_._impl_.name_.Destroy();
   this_._impl_.status_.Destroy();
   delete this_._impl_.security_;
+  delete this_._impl_.quote_;
   this_._impl_.~Impl_();
 }
 
@@ -1547,16 +1581,16 @@ const ::google::protobuf::internal::ClassData* SecurityInfo::GetClassData() cons
   return _class_data_.base();
 }
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<3, 5, 1, 89, 2> SecurityInfo::_table_ = {
+const ::_pbi::TcParseTable<4, 10, 2, 97, 2> SecurityInfo::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_._has_bits_),
     0, // no _extensions_
-    5, 56,  // max_field_number, fast_idx_mask
+    10, 120,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294967264,  // skipmap
+    4294966272,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    5,  // num_field_entries
-    1,  // num_aux_entries
+    10,  // num_field_entries
+    2,  // num_aux_entries
     offsetof(decltype(_table_), aux_entries),
     _class_data_.base(),
     nullptr,  // post_loop_handler
@@ -1581,6 +1615,24 @@ const ::_pbi::TcParseTable<3, 5, 1, 89, 2> SecurityInfo::_table_ = {
     // repeated string pinyin_short_aliases = 5;
     {::_pbi::TcParser::FastUR1,
      {42, 63, 0, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.pinyin_short_aliases_)}},
+    // int64 reference_pre_close = 6;
+    {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(SecurityInfo, _impl_.reference_pre_close_), 63>(),
+     {48, 63, 0, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.reference_pre_close_)}},
+    // int64 limit_up = 7;
+    {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(SecurityInfo, _impl_.limit_up_), 63>(),
+     {56, 63, 0, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.limit_up_)}},
+    // int64 limit_down = 8;
+    {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(SecurityInfo, _impl_.limit_down_), 63>(),
+     {64, 63, 0, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.limit_down_)}},
+    // bool no_price_limit = 9;
+    {::_pbi::TcParser::SingularVarintNoZag1<bool, offsetof(SecurityInfo, _impl_.no_price_limit_), 63>(),
+     {72, 63, 0, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.no_price_limit_)}},
+    // .hqmarket.market.v1.QuoteData quote = 10;
+    {::_pbi::TcParser::FastMtS1,
+     {82, 1, 1, PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.quote_)}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
     {::_pbi::TcParser::MiniParse, {}},
     {::_pbi::TcParser::MiniParse, {}},
   }}, {{
@@ -1601,10 +1653,26 @@ const ::_pbi::TcParseTable<3, 5, 1, 89, 2> SecurityInfo::_table_ = {
     // repeated string pinyin_short_aliases = 5;
     {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.pinyin_short_aliases_), -1, 0,
     (0 | ::_fl::kFcRepeated | ::_fl::kUtf8String | ::_fl::kRepSString)},
+    // int64 reference_pre_close = 6;
+    {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.reference_pre_close_), -1, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kInt64)},
+    // int64 limit_up = 7;
+    {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.limit_up_), -1, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kInt64)},
+    // int64 limit_down = 8;
+    {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.limit_down_), -1, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kInt64)},
+    // bool no_price_limit = 9;
+    {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.no_price_limit_), -1, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kBool)},
+    // .hqmarket.market.v1.QuoteData quote = 10;
+    {PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.quote_), _Internal::kHasBitsOffset + 1, 1,
+    (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvTable)},
   }}, {{
     {::_pbi::TcParser::GetTable<::hqmarket::market::v1::Security>()},
+    {::_pbi::TcParser::GetTable<::hqmarket::market::v1::QuoteData>()},
   }}, {{
-    "\37\0\4\6\23\24\0\0"
+    "\37\0\4\6\23\24\0\0\0\0\0\0\0\0\0\0"
     "hqmarket.market.v1.SecurityInfo"
     "name"
     "status"
@@ -1625,10 +1693,19 @@ PROTOBUF_NOINLINE void SecurityInfo::Clear() {
   _impl_.name_.ClearToEmpty();
   _impl_.status_.ClearToEmpty();
   cached_has_bits = _impl_._has_bits_[0];
-  if (cached_has_bits & 0x00000001u) {
-    ABSL_DCHECK(_impl_.security_ != nullptr);
-    _impl_.security_->Clear();
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      ABSL_DCHECK(_impl_.security_ != nullptr);
+      _impl_.security_->Clear();
+    }
+    if (cached_has_bits & 0x00000002u) {
+      ABSL_DCHECK(_impl_.quote_ != nullptr);
+      _impl_.quote_->Clear();
+    }
   }
+  ::memset(&_impl_.reference_pre_close_, 0, static_cast<::size_t>(
+      reinterpret_cast<char*>(&_impl_.no_price_limit_) -
+      reinterpret_cast<char*>(&_impl_.reference_pre_close_)) + sizeof(_impl_.no_price_limit_));
   _impl_._has_bits_.Clear();
   _internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
 }
@@ -1688,6 +1765,41 @@ PROTOBUF_NOINLINE void SecurityInfo::Clear() {
             target = stream->WriteString(5, s, target);
           }
 
+          // int64 reference_pre_close = 6;
+          if (this_._internal_reference_pre_close() != 0) {
+            target = ::google::protobuf::internal::WireFormatLite::
+                WriteInt64ToArrayWithField<6>(
+                    stream, this_._internal_reference_pre_close(), target);
+          }
+
+          // int64 limit_up = 7;
+          if (this_._internal_limit_up() != 0) {
+            target = ::google::protobuf::internal::WireFormatLite::
+                WriteInt64ToArrayWithField<7>(
+                    stream, this_._internal_limit_up(), target);
+          }
+
+          // int64 limit_down = 8;
+          if (this_._internal_limit_down() != 0) {
+            target = ::google::protobuf::internal::WireFormatLite::
+                WriteInt64ToArrayWithField<8>(
+                    stream, this_._internal_limit_down(), target);
+          }
+
+          // bool no_price_limit = 9;
+          if (this_._internal_no_price_limit() != 0) {
+            target = stream->EnsureSpace(target);
+            target = ::_pbi::WireFormatLite::WriteBoolToArray(
+                9, this_._internal_no_price_limit(), target);
+          }
+
+          // .hqmarket.market.v1.QuoteData quote = 10;
+          if (cached_has_bits & 0x00000002u) {
+            target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+                10, *this_._impl_.quote_, this_._impl_.quote_->GetCachedSize(), target,
+                stream);
+          }
+
           if (PROTOBUF_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
             target =
                 ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
@@ -1744,12 +1856,38 @@ PROTOBUF_NOINLINE void SecurityInfo::Clear() {
                                               this_._internal_status());
             }
           }
-           {
+          cached_has_bits = this_._impl_._has_bits_[0];
+          if (cached_has_bits & 0x00000003u) {
             // .hqmarket.market.v1.Security security = 1;
-            cached_has_bits = this_._impl_._has_bits_[0];
             if (cached_has_bits & 0x00000001u) {
               total_size += 1 +
                             ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.security_);
+            }
+            // .hqmarket.market.v1.QuoteData quote = 10;
+            if (cached_has_bits & 0x00000002u) {
+              total_size += 1 +
+                            ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.quote_);
+            }
+          }
+           {
+            // int64 reference_pre_close = 6;
+            if (this_._internal_reference_pre_close() != 0) {
+              total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+                  this_._internal_reference_pre_close());
+            }
+            // int64 limit_up = 7;
+            if (this_._internal_limit_up() != 0) {
+              total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+                  this_._internal_limit_up());
+            }
+            // int64 limit_down = 8;
+            if (this_._internal_limit_down() != 0) {
+              total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+                  this_._internal_limit_down());
+            }
+            // bool no_price_limit = 9;
+            if (this_._internal_no_price_limit() != 0) {
+              total_size += 2;
             }
           }
           return this_.MaybeComputeUnknownFieldsSize(total_size,
@@ -1774,14 +1912,37 @@ void SecurityInfo::MergeImpl(::google::protobuf::MessageLite& to_msg, const ::go
     _this->_internal_set_status(from._internal_status());
   }
   cached_has_bits = from._impl_._has_bits_[0];
-  if (cached_has_bits & 0x00000001u) {
-    ABSL_DCHECK(from._impl_.security_ != nullptr);
-    if (_this->_impl_.security_ == nullptr) {
-      _this->_impl_.security_ =
-          ::google::protobuf::Message::CopyConstruct<::hqmarket::market::v1::Security>(arena, *from._impl_.security_);
-    } else {
-      _this->_impl_.security_->MergeFrom(*from._impl_.security_);
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      ABSL_DCHECK(from._impl_.security_ != nullptr);
+      if (_this->_impl_.security_ == nullptr) {
+        _this->_impl_.security_ =
+            ::google::protobuf::Message::CopyConstruct<::hqmarket::market::v1::Security>(arena, *from._impl_.security_);
+      } else {
+        _this->_impl_.security_->MergeFrom(*from._impl_.security_);
+      }
     }
+    if (cached_has_bits & 0x00000002u) {
+      ABSL_DCHECK(from._impl_.quote_ != nullptr);
+      if (_this->_impl_.quote_ == nullptr) {
+        _this->_impl_.quote_ =
+            ::google::protobuf::Message::CopyConstruct<::hqmarket::market::v1::QuoteData>(arena, *from._impl_.quote_);
+      } else {
+        _this->_impl_.quote_->MergeFrom(*from._impl_.quote_);
+      }
+    }
+  }
+  if (from._internal_reference_pre_close() != 0) {
+    _this->_impl_.reference_pre_close_ = from._impl_.reference_pre_close_;
+  }
+  if (from._internal_limit_up() != 0) {
+    _this->_impl_.limit_up_ = from._impl_.limit_up_;
+  }
+  if (from._internal_limit_down() != 0) {
+    _this->_impl_.limit_down_ = from._impl_.limit_down_;
+  }
+  if (from._internal_no_price_limit() != 0) {
+    _this->_impl_.no_price_limit_ = from._impl_.no_price_limit_;
   }
   _this->_impl_._has_bits_[0] |= cached_has_bits;
   _this->_internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(from._internal_metadata_);
@@ -1805,7 +1966,12 @@ void SecurityInfo::InternalSwap(SecurityInfo* PROTOBUF_RESTRICT other) {
   _impl_.pinyin_short_aliases_.InternalSwap(&other->_impl_.pinyin_short_aliases_);
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.name_, &other->_impl_.name_, arena);
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.status_, &other->_impl_.status_, arena);
-  swap(_impl_.security_, other->_impl_.security_);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.no_price_limit_)
+      + sizeof(SecurityInfo::_impl_.no_price_limit_)
+      - PROTOBUF_FIELD_OFFSET(SecurityInfo, _impl_.security_)>(
+          reinterpret_cast<char*>(&_impl_.security_),
+          reinterpret_cast<char*>(&other->_impl_.security_));
 }
 
 ::google::protobuf::Metadata SecurityInfo::GetMetadata() const {
