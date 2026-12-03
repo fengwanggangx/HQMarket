@@ -58,22 +58,7 @@ def read_template(path):
     return rows
 
 
-def prior_file(output, day):
-    candidates = []
-    for path in output.glob("security_daily_status_*.csv"):
-        match = re.fullmatch(r"security_daily_status_([0-9]{8})\.csv", path.name)
-        if match and match[1] < day:
-            import_security.date(match[1])
-            candidates.append(path)
-    if not candidates:
-        raise ValueError(f"{output}: no previous dated daily status CSV")
-    return max(candidates)
-
-
-def rules_from_previous(path, overrides):
-    rows = read_index(path, DAILY_FIELDS)
-    if not rows:
-        raise ValueError(f"previous daily status CSV is empty: {path}")
+def rules_from_previous(rows, overrides):
     rules = {}
     for key, row in rows.items():
         if key in overrides:
@@ -98,12 +83,13 @@ def rules_from_previous(path, overrides):
                 rule = matches[0]
             else:
                 rule["limit_status"] = "unknown"
-                print(f"{path.name}: no unique limit rule for {key}; use a rule override", file=sys.stderr)
+                print(f"no unique limit rule for {key}; use a rule override", file=sys.stderr)
         rules[key] = rule
-    return rules | overrides
+    return rules
 
 
-def quote_closes(exec_dir, template, now):
+def quote_closes(exec_dir, template, now, trading_day=None):
+    trading_day = trading_day or now.date()
     sys.path.insert(0, str(exec_dir / "python/scripts"))
     from providers.mootdx_provider import MooTdxProvider
     provider = MooTdxProvider()
@@ -122,7 +108,7 @@ def quote_closes(exec_dir, template, now):
             if key not in template or quote.get("stale") or timestamp <= 0:
                 continue
             exchange_time = datetime.fromtimestamp(timestamp / 1000, MARKET_TZ)
-            if exchange_time.date() != now.date() or exchange_time > now + timedelta(minutes=1):
+            if exchange_time.date() != trading_day or exchange_time > now + timedelta(minutes=1):
                 continue
             try:
                 close = Decimal(str(quote["last_close"]))
@@ -193,6 +179,43 @@ def mysql_config(exec_dir):
     return config["MySQL"]
 
 
+def open_mysql(exec_dir):
+    mysql = mysql_config(exec_dir)
+    return import_security.connect_mysql(mysql["host"], mysql["port"], mysql["user"], mysql["database"],
+                                         mysql["password"], os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET"))
+
+
+def daily_template(exec_dir, trading_day, rules_file):
+    with open_mysql(exec_dir) as conn:
+        cursor = conn.cursor(buffered=True)
+        records = import_security.fetch(cursor, """
+            SELECT s.code, m.short_code, d.trading_status, d.reference_pre_close,
+                   d.limit_status, d.limit_up, d.limit_down
+            FROM security AS s
+            JOIN market_code AS m ON m.code = s.market
+            LEFT JOIN security_daily_status AS d ON d.code = s.code AND d.market = s.market
+                AND d.trading_day = (
+                    SELECT MAX(trading_day) FROM security_daily_status WHERE trading_day < %s
+                )
+            WHERE m.short_code IN ('SSE', 'SZSE') AND s.kind = 1
+              AND (s.listed_on IS NULL OR s.listed_on <= %s)
+              AND (s.delisted_on IS NULL OR s.delisted_on > %s)
+            ORDER BY s.code, m.short_code
+        """, (trading_day, trading_day, trading_day))
+
+    def price(value):
+        return format(Decimal(value).scaleb(-4), "f") if value is not None else ""
+
+    rows = {}
+    for code, market, trading, close, limit, up, down in records:
+        rows[code, market] = dict(code=code, market=market,
+                                  trading_status={1: "normal", 2: "halted"}.get(trading, "unknown"),
+                                  limit_status={1: "limited", 2: "unlimited"}.get(limit, "unknown"),
+                                  reference_pre_close=price(close), limit_up=price(up), limit_down=price(down))
+    overrides = read_template(rules_file) if rules_file is not None else {}
+    return rules_from_previous(rows, overrides)
+
+
 def publish(exec_dir, daily_file, day, open_scan=False, startup=False):
     mysql = mysql_config(exec_dir)
     os.environ["HQMARKET_MYSQL_PASSWORD"] = mysql["password"]
@@ -233,12 +256,30 @@ def startup_timer(now):
         print(f"could not start hqmarket-daily-status.timer: {error}", file=sys.stderr)
 
 
+def startup_snapshot(args, now, trading_day, daily_file, state_file, state):
+    day = trading_day.strftime("%Y%m%d")
+    current = read_index(daily_file, DAILY_FIELDS)
+    rules = daily_template(args.exec_dir, trading_day, args.rules)
+    requested = {key: rule for key, rule in rules.items() if key not in current}
+    closes = quote_closes(args.exec_dir, requested, now, trading_day) if requested else {}
+    generated = generate_rows(requested, closes)
+    if not generated:
+        return None
+    published_rules = {row_key(row): row for row in state.get("rules", [])}
+    updated_rules = published_rules | {key: requested[key] for key in generated}
+    print(f"{day}: startup generated={len(generated)} missing={len(requested) - len(generated)}", flush=True)
+    return stage_publish(args.exec_dir, daily_file, state_file, day, state,
+                         current | generated, updated_rules, startup=True)
+
+
 def startup_backfill(args, now):
     today = now.date()
-    mysql = mysql_config(args.exec_dir)
-    socket = os.environ.get("HQMARKET_MYSQL_UNIX_SOCKET")
-    with import_security.connect_mysql(mysql["host"], mysql["port"], mysql["user"],
-                                       mysql["database"], mysql["password"], socket) as conn:
+    snapshot_day = today
+    if now.weekday() >= 5 or now.strftime("%H:%M") < DAILY_STATUS_START:
+        snapshot_day -= timedelta(days=1)
+        while snapshot_day.weekday() >= 5:
+            snapshot_day -= timedelta(days=1)
+    with open_mysql(args.exec_dir) as conn:
         cursor = conn.cursor(buffered=True)
         rows = import_security.fetch(cursor,
             "SELECT MAX(trading_day) FROM security_daily_status WHERE trading_day < %s", (today,))
@@ -262,8 +303,10 @@ def startup_backfill(args, now):
                 historical.add(day)
             day += timedelta(days=1)
     backlog.update(historical)
-    historical = sorted(day for day in backlog & available if day < today)
-    missing = sorted(day.isoformat() for day in backlog - available if day < today)
+    if snapshot_day < today and (latest is None or latest <= snapshot_day):
+        backlog.add(snapshot_day)
+    historical = sorted(day for day in backlog if day < today and (day in available or day == snapshot_day))
+    missing = sorted(day.isoformat() for day in backlog - available if day < today and day != snapshot_day)
     if missing:
         print(f"historical weekdays without a daily status source: {', '.join(missing)}", file=sys.stderr)
     if now.weekday() < 5 and now.strftime("%H:%M") >= DAILY_STATUS_START:
@@ -279,13 +322,18 @@ def startup_backfill(args, now):
         state_file = args.output / f".security_daily_status_{day}.json"
         try:
             state = read_state(state_file)
+            missing_count = None
             if state.get("pending"):
-                _, missing_count = recover(args.exec_dir, daily_file, state_file, day, state, startup=True)
-            elif daily_file.is_file():
+                state, missing_count = recover(args.exec_dir, daily_file, state_file, day, state, startup=True)
+            if trading_day == snapshot_day and missing_count != 0:
+                generated_count = startup_snapshot(args, now, trading_day, daily_file, state_file, state)
+                if generated_count is not None:
+                    missing_count = generated_count
+            if missing_count is None:
+                if not daily_file.is_file():
+                    print(f"{day}: no CSV or valid matching-date snapshot; kept for backfill", flush=True)
+                    continue
                 missing_count = publish(args.exec_dir, daily_file, day, startup=True)
-            else:
-                print(f"{day}: no daily status CSV; loading committed MySQL data", flush=True)
-                continue
             if not missing_count and trading_day in backlog:
                 backlog.remove(trading_day)
                 atomic_write(backlog_file, json.dumps({"days": [date.strftime("%Y%m%d") for date in sorted(backlog)]}))
@@ -294,6 +342,24 @@ def startup_backfill(args, now):
             failures.append(day)
     if failures:
         raise ValueError(f"daily status backfill failed for {', '.join(failures)}")
+
+
+def generate_rows(rules, closes):
+    generated = {}
+    for key, close in closes.items():
+        try:
+            generated[key] = generate_row(rules[key], close)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+    return generated
+
+
+def stage_publish(exec_dir, daily_file, state_file, day, state, rows, rules, startup=False):
+    pending = {"csv": render(rows), "previous_csv": read_text(daily_file), "rules": list(rules.values())}
+    pending_state = {**state, "pending": pending}
+    atomic_write(state_file, json.dumps(pending_state, ensure_ascii=False))
+    _, missing_count = recover(exec_dir, daily_file, state_file, day, pending_state, startup=startup)
+    return missing_count
 
 
 def run(args, now):
@@ -327,20 +393,12 @@ def run(args, now):
         publish(args.exec_dir, daily_file, day, open_scan=True)
         state["open_scan_requested"] = True
         atomic_write(state_file, json.dumps(state, ensure_ascii=False))
-    previous = prior_file(args.output, day)
-    overrides = read_template(args.rules) if args.rules is not None else {}
-    template = rules_from_previous(previous, overrides)
-    print(f"{day}: template={previous.name}", flush=True)
+    template = daily_template(args.exec_dir, now.date(), args.rules)
     current = read_index(daily_file, DAILY_FIELDS)
     published_rules = {row_key(row): row for row in state.get("rules", [])}
-    requested = {key: rule for key, rule in template.items() if published_rules.get(key) != rule}
+    requested = {key: rule for key, rule in template.items() if key not in current}
     closes = quote_closes(args.exec_dir, requested, now) if requested else {}
-    generated = {}
-    for key, close in closes.items():
-        try:
-            generated[key] = generate_row(template[key], close)
-        except ValueError as error:
-            print(error, file=sys.stderr)
+    generated = generate_rows(template, closes)
     if not current and not generated:
         print(f"{day}: no validated same-day quotes, waiting for {len(requested)} securities", flush=True)
         return
@@ -352,10 +410,7 @@ def run(args, now):
     print(f"{day}: generated={len(generated)} missing={len(requested)-len(generated)}",
           flush=True)
     updated_rules = published_rules | {key: template[key] for key in generated}
-    pending = {"csv": render(rows), "previous_csv": read_text(daily_file),
-               "rules": list(updated_rules.values())}
-    atomic_write(state_file, json.dumps({**state, "pending": pending}, ensure_ascii=False))
-    recover(args.exec_dir, daily_file, state_file, day, {**state, "pending": pending})
+    stage_publish(args.exec_dir, daily_file, state_file, day, state, rows, updated_rules)
 
 
 def main():
