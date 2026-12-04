@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 class CHQRecorder final
@@ -21,6 +22,13 @@ public:
 		bool m_directory_verified{ false };
 	};
 
+	struct CScreenHistory
+	{
+		std::int64_t m_high{ 0 };
+		std::optional<double> m_average_volume;
+	};
+	using _TyScreenHistory = std::unordered_map<std::string, CScreenHistory>;
+
 	CHQRecorder() = default;
 	~CHQRecorder();
 	bool Open(const std::filesystem::path& path);
@@ -28,6 +36,7 @@ public:
 	bool UpsertBars(const std::vector<market::CBar>& bars);
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime);
 	bool IsOpen() const;
+	_TyScreenHistory QueryScreenHistory(int days, std::int64_t sessionStart);
 	bool SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongKong = false, bool complete = false, bool overview = false);
 	std::optional<CMarketSnapshot> LoadMarketSnapshot(bool hongKong = false, bool complete = false, bool overview = false);
 

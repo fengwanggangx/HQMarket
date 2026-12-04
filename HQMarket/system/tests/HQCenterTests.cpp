@@ -228,6 +228,29 @@ public:
 			Check(recorder.UpsertBars({ bar }), "refresh bar with known zero turnover");
 			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 1000, 1000);
 			Check(1 == bars.size() && 0 == bars.front().m_turnover, "known zero turnover replaces stored amount");
+			constexpr std::int64_t Day = 86400000;
+			std::int64_t sessionStart = 100 * Day;
+			std::vector<market::CBar> history;
+			bar.m_channel = market::Channel::bar_1d;
+			bar.m_price_scale = 4;
+			bar.m_source = "akshare";
+			for (int day = 1; 5 >= day; ++day)
+			{
+				bar.m_begin_time = sessionStart - day * Day;
+				bar.m_end_time = bar.m_begin_time + Day / 2;
+				bar.m_high_price = 10000 + day * 1000;
+				bar.m_volume = day * 100;
+				history.push_back(bar);
+			}
+			bar.m_begin_time = sessionStart;
+			bar.m_end_time = sessionStart + Day / 2;
+			bar.m_high_price = 99999;
+			history.push_back(bar);
+			Check(recorder.UpsertBars(history), "persist stock screening fixture");
+			CHQRecorder::_TyScreenHistory stats = recorder.QueryScreenHistory(3, sessionStart);
+			Check(stats.contains("600519.SSE") && 1300000 == stats.at("600519.SSE").m_high,
+				"breakout uses most recent completed days and excludes current session");
+			Check(300.0 == stats.at("600519.SSE").m_average_volume, "volume baseline uses five prior sessions");
 		}
 		Check(service.Initialize(root, root / "data" / "test.sqlite", false), "service initialization with offline sources and SQLite");
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };

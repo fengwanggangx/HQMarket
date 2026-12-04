@@ -362,3 +362,58 @@ std::vector<market::CBar> CHQRecorder::QueryBars(const market::CSecurity& securi
 	}
 	return result;
 }
+
+CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int64_t sessionStart)
+{
+	if (0 >= days || 60 < days || 0 >= sessionStart)
+	{
+		return {};
+	}
+
+	std::string sql =
+		"WITH unadjusted AS (SELECT symbol,exchange,begin_time,high,volume,price_scale,source,"
+		" ROW_NUMBER() OVER (PARTITION BY symbol,exchange,begin_time ORDER BY adjustment DESC) AS revision"
+		" FROM bar WHERE channel=5 AND exchange IN (1,2) AND adjustment IN ('','none') AND completed=1"
+		" AND begin_time>= " + std::to_string(sessionStart - 86400000LL * (3 * (std::max)(days, 5) + 14)) +
+		" AND begin_time<" + std::to_string(sessionStart) + " AND end_time>begin_time AND end_time<=" + std::to_string(sessionStart) +
+		"), ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol,exchange ORDER BY begin_time DESC) AS day"
+		" FROM unadjusted WHERE revision=1)"
+		" SELECT symbol,exchange,"
+		" MAX(CASE WHEN day<=" + std::to_string(days) +
+		" AND high>0 THEN high * CASE price_scale WHEN 0 THEN 1000000 WHEN 1 THEN 100000 WHEN 2 THEN 10000"
+		" WHEN 3 THEN 1000 WHEN 4 THEN 100 WHEN 5 THEN 10 WHEN 6 THEN 1 END END),"
+		" COUNT(CASE WHEN day<=" + std::to_string(days) + " AND high>0 AND price_scale BETWEEN 0 AND 6 THEN 1 END),"
+		" AVG(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN volume END),"
+		" COUNT(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN 1 END)"
+		" FROM ranked WHERE day<=" + std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange";
+
+	_TyScreenHistory result;
+	std::unique_lock<std::shared_mutex> lock(m_db_mutex);
+	if (!m_open || (nullptr == m_db))
+	{
+		return result;
+	}
+	for (const auto& row : m_db->ExecQuery(sql).m_rows)
+	{
+		if (6 != row.size())
+		{
+			continue;
+		}
+		int exchange = 0;
+		int coverage = 0;
+		CScreenHistory entry;
+		if (!utility::to_number(db::to_string(row[1]), exchange) ||
+			!utility::to_number(db::to_string(row[2]), entry.m_high) ||
+			!utility::to_number(db::to_string(row[3]), coverage) || days != coverage)
+		{
+			continue;
+		}
+		double average = 0;
+		if ("5" == db::to_string(row[5]) && utility::to_number(db::to_string(row[4]), average) && 0 < average)
+		{
+			entry.m_average_volume = average;
+		}
+		result.emplace(market::FmtSecurityString(db::to_string(row[0]), static_cast<market::Exchange>(exchange)), std::move(entry));
+	}
+	return result;
+}

@@ -1,4 +1,5 @@
 #include "CHQService.h"
+#include "../business/CStockScreenService.h"
 #include "../common/utility.h"
 #include "../python/CPythonRuntime.h"
 #include "../request/request.h"
@@ -233,6 +234,8 @@ bool CHQService::OnRequest(const CRequest& req)
 	case _TyRequest::MARKET_SUBSCRIBE:
 	case _TyRequest::MARKET_UNSUBSCRIBE:
 		return HandleSubscription(req.GetConnectionId(), req);
+	case _TyRequest::MARKET_STOCK_SCREEN_QUERY:
+		return HandleScreen(req.GetConnectionId(), req);
 	case _TyRequest::MARKET_QUOTE_QUERY:
 	case _TyRequest::MARKET_BARS_QUERY:
 	case _TyRequest::MARKET_SECURITIES_QUERY:
@@ -360,6 +363,143 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 		}
 	}
 	return true;
+}
+
+bool CHQService::HandleScreen(net::_TyConnectionId id, const CRequest& req)
+{
+	int days = 0;
+	CStockScreenService::CCriteria criteria;
+	std::string ratio = req.GetExtraData("minimum_volume_ratio");
+	if (!utility::to_number(req.GetExtraData("breakout_days"), days) || 1 > days || 60 < days)
+	{
+		SendError(id, req, 1003, "invalid breakout period");
+		return false;
+	}
+	if (!ratio.empty())
+	{
+		double minimum = 0.0;
+		if (!utility::to_number(ratio, minimum) || !std::isfinite(minimum) || 0 >= minimum)
+		{
+			SendError(id, req, 1003, "invalid volume ratio");
+			return false;
+		}
+		criteria.m_minimum_volume_ratio = minimum;
+	}
+	criteria.m_exclude_st = "1" == req.GetExtraData("exclude_st");
+	criteria.m_sort_by_volume_ratio = "1" == req.GetExtraData("sort_by_volume_ratio");
+
+	CRequest response;
+	response.SetType(req.GetType());
+	response.SetId(req.GetId());
+	{
+		std::unique_lock<std::mutex> lock(m_screen_mutex, std::try_to_lock);
+		if (!lock.owns_lock())
+		{
+			SendError(id, req, StorageUnavailable, "stock screening is busy");
+			return false;
+		}
+		std::optional<CHQEngine::_TyMarketSnapshot> snapshot = m_engine.QueryMarketSnapshot(0, false);
+		if (!snapshot || market::MarketDateIndex(snapshot->m_finished_at) != market::MarketDateIndex(NowMilliseconds()))
+		{
+			SendError(id, req, StorageUnavailable, "today's stock snapshot is unavailable");
+			return false;
+		}
+
+		constexpr std::int64_t Day = 86400000;
+		constexpr std::int64_t ChinaOffset = 28800000;
+		std::int64_t sessionStart = ((snapshot->m_finished_at + ChinaOffset) / Day) * Day - ChinaOffset;
+		CHQRecorder::_TyScreenHistory history = m_engine.QueryScreenHistory(days, sessionStart);
+		std::unordered_map<std::string, const market::CQuote*> quotes;
+		for (const auto& quote : snapshot->m_quotes)
+		{
+			if (!quote.m_stale && 0 < quote.m_last_price && 0 <= quote.m_price_scale && 6 >= quote.m_price_scale)
+			{
+				quotes.emplace(quote.m_security.String(), &quote);
+			}
+		}
+
+		std::vector<CStockScreenService::CCandidate> candidates;
+		std::vector<const market::CSecurityInfo*> securities;
+		candidates.reserve(snapshot->m_security_infos.size());
+		securities.reserve(snapshot->m_security_infos.size());
+		for (const auto& info : snapshot->m_security_infos)
+		{
+			if (market::SecurityKind::aShare != info.m_kind ||
+				((market::Exchange::sse != info.m_security.m_market) && (market::Exchange::szse != info.m_security.m_market)))
+			{
+				continue;
+			}
+			CStockScreenService::CCandidate& candidate = candidates.emplace_back();
+			securities.push_back(&info);
+			candidate.m_code = info.m_security.m_code;
+			candidate.m_exchange = market::GetMarketString(info.m_security.m_market);
+			if (!info.m_name.empty())
+			{
+				candidate.m_st = info.m_name.starts_with("ST") || info.m_name.starts_with("*ST") || info.m_name.starts_with("SST") || info.m_name.starts_with("S*ST");
+			}
+			std::string symbol = info.m_security.String();
+			const auto quoteIter = quotes.find(symbol);
+			if (quotes.end() == quoteIter)
+			{
+				continue;
+			}
+			const market::CQuote& quote = *quoteIter->second;
+			std::int64_t multiplier = 1;
+			for (int scale = quote.m_price_scale; 6 > scale; ++scale)
+			{
+				multiplier *= 10;
+			}
+			if ((std::numeric_limits<std::int64_t>::max)() / multiplier >= quote.m_last_price)
+			{
+				candidate.m_last_price = quote.m_last_price * multiplier;
+			}
+			const auto historyIter = history.find(symbol);
+			if (history.end() != historyIter)
+			{
+				candidate.m_completed_period_high = historyIter->second.m_high;
+				if (historyIter->second.m_average_volume && "tencent" == quote.m_source && 0 <= quote.m_volume)
+				{
+					candidate.m_volume_ratio = quote.m_volume / *historyIter->second.m_average_volume;
+				}
+			}
+		}
+
+		std::optional<CStockScreenService::CResult> result = CStockScreenService::Screen(candidates, criteria);
+		if (!result)
+		{
+			SendError(id, req, 1003, "invalid stock screening criteria");
+			return false;
+		}
+		CRequest::_TyExtraRows rows;
+		for (std::size_t index : result->m_rows)
+		{
+			if (200 == rows.size())
+			{
+				break;
+			}
+			const CStockScreenService::CCandidate& candidate = candidates[index];
+			const market::CSecurityInfo& info = *securities[index];
+			auto& row = rows.emplace_back();
+			row.emplace("code", candidate.m_code);
+			row.emplace("exchange", candidate.m_exchange);
+			row.emplace("name", info.m_name);
+			const market::CQuote& quote = *quotes.at(info.m_security.String());
+			if (0 < quote.m_pre_close)
+			{
+				row.emplace("change_percent", std::to_string((static_cast<double>(quote.m_last_price) / quote.m_pre_close - 1.0) * 100));
+			}
+			if (candidate.m_volume_ratio)
+			{
+				row.emplace("volume_ratio", std::to_string(*candidate.m_volume_ratio));
+			}
+		}
+		response.SetExtraData("screen_rows", rows);
+		response.SetExtraData("data_time_ms", std::to_string(snapshot->m_finished_at));
+		response.SetExtraData("missing_data_count", std::to_string(result->m_missing_data_count));
+		response.SetExtraData("universe_count", std::to_string(candidates.size()));
+		response.SetExtraData("match_count", std::to_string(result->m_rows.size()));
+	}
+	return SendResponse(id, response);
 }
 
 bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)

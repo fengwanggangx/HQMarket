@@ -954,6 +954,11 @@ void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 	});
 }
 
+CHQRecorder::_TyScreenHistory CHQEngine::QueryScreenHistory(int days, std::int64_t sessionStart)
+{
+	return m_recorder.QueryScreenHistory(days, sessionStart);
+}
+
 std::optional<CHQEngine::_TyMarketSnapshot> CHQEngine::QueryMarketSnapshot(std::uint64_t version, bool hongKong, bool complete) const
 {
 	std::shared_lock<std::shared_mutex> lock(m_snapshot_mutex);

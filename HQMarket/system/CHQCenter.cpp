@@ -82,6 +82,7 @@ CHQCenter::CHQCenter(CHQService* pHQService) : m_hq_service(pHQService)
 		{ _TyRequest::AUTH_LOGIN, std::bind_front(&CHQCenter::HandleAuth, this) },
 		{ _TyRequest::HEARTBEAT, std::bind_front(&CHQCenter::HandleHeartbeat, this) },
 		{ _TyRequest::MARKET_QUOTE_QUERY, std::bind_front(&CHQCenter::HandleMarketRequest, this) },
+		{ _TyRequest::MARKET_STOCK_SCREEN_QUERY, std::bind_front(&CHQCenter::HandleMarketRequest, this) },
 		{ _TyRequest::MARKET_BARS_QUERY, std::bind_front(&CHQCenter::HandleMarketRequest, this) },
 		{ _TyRequest::MARKET_SECURITIES_QUERY, std::bind_front(&CHQCenter::HandleMarketRequest, this) },
 		{ _TyRequest::MARKET_SECTORS_QUERY, std::bind_front(&CHQCenter::HandleMarketRequest, this) },

@@ -49,12 +49,14 @@ public:
 	std::string BarsJson(const std::string& strSecurity, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange);
 
 private:
+	bool HandleScreen(net::_TyConnectionId id, const CRequest& req);
 	bool HandleQuery(net::_TyConnectionId id, const CRequest& req);
 	bool HandleSubscription(net::_TyConnectionId id, const CRequest& req);
 	bool SendResponse(net::_TyConnectionId id, const CRequest& req) const;
 	void SendError(net::_TyConnectionId id, const CRequest& req, int code, const std::string& message) const;
 
 	CHQEngine m_engine;
+	std::mutex m_screen_mutex;
 	// Sending can synchronously report a disconnect back to this service.
 	std::recursive_mutex m_subscriptions_mutex;
 	CSubscriptionMgr m_subscriptions;

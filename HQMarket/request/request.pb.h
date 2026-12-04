@@ -171,6 +171,7 @@ enum RequestType : int {
   MARKET_UNSUBSCRIBE = 41,
   MARKET_QUOTE_QUERY = 42,
   MARKET_BARS_QUERY = 43,
+  MARKET_STOCK_SCREEN_QUERY = 70,
   MARKET_SECURITIES_QUERY = 44,
   MARKET_SECTORS_QUERY = 45,
   MARKET_SECTOR_CONSTITUENTS_QUERY = 46,
@@ -196,8 +197,8 @@ enum RequestType : int {
 bool RequestType_IsValid(int value);
 extern const uint32_t RequestType_internal_data_[];
 constexpr RequestType RequestType_MIN = static_cast<RequestType>(0);
-constexpr RequestType RequestType_MAX = static_cast<RequestType>(67);
-constexpr int RequestType_ARRAYSIZE = 67 + 1;
+constexpr RequestType RequestType_MAX = static_cast<RequestType>(70);
+constexpr int RequestType_ARRAYSIZE = 70 + 1;
 const ::google::protobuf::EnumDescriptor*
 RequestType_descriptor();
 template <typename T>
@@ -210,7 +211,7 @@ const std::string& RequestType_Name(T value) {
 template <>
 inline const std::string& RequestType_Name(RequestType value) {
   return ::google::protobuf::internal::NameOfDenseEnum<RequestType_descriptor,
-                                                 0, 67>(
+                                                 0, 70>(
       static_cast<int>(value));
 }
 inline bool RequestType_Parse(absl::string_view name, RequestType* value) {
