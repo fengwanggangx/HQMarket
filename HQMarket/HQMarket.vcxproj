@@ -63,6 +63,7 @@
     <ClCompile Include="database\IDataBase.cpp" />
     <ClCompile Include="request\request.cpp" />
     <ClCompile Include="request\request.pb.cc" />
+    <ClCompile Include="request\ai.pb.cc" />
     <ClCompile Include="common\defines.cpp" />
     <ClCompile Include="common\datetime.cpp" />
     <ClCompile Include="common\utility.cpp" />
@@ -136,6 +137,7 @@
     <ClInclude Include="thread\CThreadPool.h" />
     <ClInclude Include="request\request.h" />
     <ClInclude Include="request\request.pb.h" />
+    <ClInclude Include="request\ai.pb.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="config\hqmarket.json" />

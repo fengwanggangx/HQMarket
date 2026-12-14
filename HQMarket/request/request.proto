@@ -3,6 +3,7 @@ syntax = "proto3";
 package request;
 
 import "v1/market.proto";
+import "ai.proto";
 
 enum RequestType {
     reserved 2, 4, 5, 7;
@@ -25,6 +26,8 @@ enum RequestType {
     STRATEGY_STOP = 27;
     STRATEGY_ACTION = 28;
     TRADE_EXECUTION_RULES_QUERY = 67;
+    AI_CHAT = 68;
+    AI_CANCEL = 69;
     MARKET_SUBSCRIBE = 40;
     MARKET_UNSUBSCRIBE = 41;
     MARKET_QUOTE_QUERY = 42;
@@ -46,6 +49,11 @@ enum RequestType {
     TRADE_ACCOUNT_INFO_PUSH = 57;
     TRADE_POSITION_PUSH = 58;
     SUPPORTED_BROKER_QUERY = 61;
+    WATCHLIST_QUERY = 62;
+    WATCHLIST_ADD = 63;
+    WATCHLIST_REMOVE = 64;
+    TRADE_ACCOUNT_ADD = 65;
+    TRADE_ACCOUNT_REMOVE = 66;
 
 }
 
@@ -194,8 +202,6 @@ message RequestData {
 		hqmarket.market.v1.MarketStatusData market_status = 18;
 		hqmarket.market.v1.ProviderStatusData provider_status = 19;
 		hqmarket.market.v1.QueryResponse query_response = 21;
-		hqmarket.market.v1.MarketSnapshotQuery market_snapshot_query = 45;
-		hqmarket.market.v1.MarketSnapshotPage market_snapshot_page = 46;
 		StrategyInfo strategy = 22;
 		StrategyList strategy_list = 23;
 		hqmarket.market.v1.SecurityList security_list = 25;
@@ -212,6 +218,11 @@ message RequestData {
         TradeOrderList trade_orders = 36;
         TradeList trades = 37;
         TradePositionList trade_positions = 38;
+        hqmarket.market.v1.MarketSnapshotQuery market_snapshot_query = 45;
+        hqmarket.market.v1.MarketSnapshotPage market_snapshot_page = 46;
+        ai.ChatRequest ai_chat_request = 47;
+        ai.CancelRequest ai_cancel_request = 48;
+        ai.ChatResponse ai_chat_response = 49;
 
 	}
 }
