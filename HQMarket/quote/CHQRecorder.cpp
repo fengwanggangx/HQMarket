@@ -307,7 +307,11 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 						  std::to_string(bar.m_end_time) + "," + std::to_string(bar.m_completed) + "," +
 						  Quote(std::to_string(bar.m_data_version)) + "," + Quote(bar.m_basis_version) +
 						  ") ON CONFLICT(symbol,exchange,channel,begin_time,adjustment) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,turnover=" +
-						  (bar.m_hasTurnover ? "excluded.turnover" : "bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version";
+						  (bar.m_hasTurnover ? "excluded.turnover" : "bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version"
+						  " WHERE bar.completed=0 OR bar.end_time<=bar.begin_time OR bar.data_version='0'"
+						  " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
+						  " AND (length(excluded.data_version)>length(bar.data_version) OR"
+						  " (length(excluded.data_version)=length(bar.data_version) AND excluded.data_version>=bar.data_version)))";
 		if (!Exec(sql))
 		{
 			bOk = false;

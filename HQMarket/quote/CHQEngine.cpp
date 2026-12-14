@@ -1081,6 +1081,16 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 		for (market::CBar& bar : providerBars)
 		{
 			const auto mIter = mergedBars.find(bar.m_begin_time);
+			// Keep refresh results consistent with the recorder's completed-bar guard.
+			if (mergedBars.end() != mIter)
+			{
+				const auto& saved = mIter->second;
+				if (saved.m_completed && saved.m_end_time > saved.m_begin_time && saved.m_data_version &&
+					(!bar.m_completed || bar.m_end_time <= bar.m_begin_time || bar.m_data_version < saved.m_data_version))
+				{
+					continue;
+				}
+			}
 			if (!bar.m_hasTurnover && mergedBars.end() != mIter)
 			{
 				bar.m_turnover = mIter->second.m_turnover;

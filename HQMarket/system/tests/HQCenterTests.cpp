@@ -240,6 +240,26 @@ public:
 			Check(recorder.UpsertBars({ bar }), "refresh bar with known zero turnover");
 			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 1000, 1000);
 			Check(1 == bars.size() && 0 == bars.front().m_turnover, "known zero turnover replaces stored amount");
+			auto refresh = bar;
+			refresh.m_close_price = 45678;
+			refresh.m_completed = false;
+			Check(recorder.UpsertBars({ refresh }), "ignore incomplete refresh");
+			refresh.m_completed = true;
+			refresh.m_end_time = 0;
+			Check(recorder.UpsertBars({ refresh }), "ignore missing close time");
+			refresh.m_end_time = bar.m_end_time;
+			--refresh.m_data_version;
+			Check(recorder.UpsertBars({ refresh }), "ignore stale unsigned revision");
+			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 1000, 1000);
+			Check(1 == bars.size() && bars.front().m_close_price == bar.m_close_price &&
+				bars.front().m_completed && bars.front().m_data_version == bar.m_data_version, "preserve completed bar");
+			refresh.m_begin_time = 2000;
+			refresh.m_data_version = 9;
+			Check(recorder.UpsertBars({ refresh }), "store revision nine");
+			refresh.m_data_version = 10;
+			Check(recorder.UpsertBars({ refresh }), "apply higher revision");
+			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 2000, 2000);
+			Check(1 == bars.size() && 10 == bars.front().m_data_version, "compare decimal revisions numerically");
 			constexpr std::int64_t Day = 86400000;
 			std::int64_t sessionStart = 100 * Day;
 			std::vector<market::CBar> history;
@@ -272,7 +292,27 @@ public:
 				!recorder.QueryScreenHistory(3, sessionStart + Day).contains("000001.SZSE"),
 				"other lookbacks and sessions cannot reuse a screen window");
 		}
+		{
+			CHQRecorder seed;
+			Check(seed.Open(root / "data" / "test.sqlite"), "open history refresh fixture");
+			market::CBar daily;
+			daily.m_security = { "600036", market::Exchange::sse };
+			daily.m_channel = market::Channel::bar_1d;
+			daily.m_begin_time = 1700000000000;
+			daily.m_end_time = daily.m_begin_time + 86400000;
+			daily.m_completed = true;
+			daily.m_data_version = 1;
+			daily.m_close_price = 45678;
+			Check(seed.UpsertBars({ daily }), "seed confirmed daily bar");
+		}
 		Check(service.Initialize(root, root / "data" / "test.sqlite", false), "service initialization with offline sources and SQLite");
+		{
+			auto calls = state.m_historyCalls;
+			auto result = service.m_engine.QueryBars({ "600036", market::Exchange::sse }, market::Channel::bar_1d,
+				1700000000000, 1700000000000, nullptr);
+			Check(state.m_historyCalls == calls + 1 && 1 == result.size() && result.front().m_completed &&
+				45678 == result.front().m_close_price, "live refresh cannot mask confirmed daily bar");
+		}
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };
 
 		center.OnRequest(Request(1, _TyRequest::MARKET_SUBSCRIBE, 10));
