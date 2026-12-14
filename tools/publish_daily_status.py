@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import import_security
+from trading_calendar import TradingCalendar
 
 
 DAILY_FIELDS = "code market trading_status reference_pre_close limit_status limit_up limit_down"
@@ -246,8 +247,8 @@ def recover(exec_dir, daily_file, state_file, day, state, startup=False):
     return state, missing
 
 
-def startup_timer(now):
-    if now.weekday() >= 5 or now.strftime("%H:%M") > DAILY_STATUS_END:
+def startup_timer(now, calendar):
+    if not calendar.is_open(now.date()) or now.strftime("%H:%M") > DAILY_STATUS_END:
         return
     try:
         subprocess.run(["/usr/bin/systemctl", "start", "hqmarket-daily-status.timer"],
@@ -273,12 +274,14 @@ def startup_snapshot(args, now, trading_day, daily_file, state_file, state):
 
 
 def startup_backfill(args, now):
+    calendar = args.calendar
     today = now.date()
     snapshot_day = today
-    if now.weekday() >= 5 or now.strftime("%H:%M") < DAILY_STATUS_START:
-        snapshot_day -= timedelta(days=1)
-        while snapshot_day.weekday() >= 5:
-            snapshot_day -= timedelta(days=1)
+    if not calendar.is_open(now.date()) or now.strftime("%H:%M") < DAILY_STATUS_START:
+        try:
+            snapshot_day = calendar.previous(today)
+        except ValueError:
+            snapshot_day = today  # No verified previous session across the year boundary.
     with open_mysql(args.exec_dir) as conn:
         cursor = conn.cursor(buffered=True)
         rows = import_security.fetch(cursor,
@@ -299,20 +302,21 @@ def startup_backfill(args, now):
     if latest is not None:
         day = latest + timedelta(days=1)
         while day < today:
-            if day.weekday() < 5:
+            if day.year in calendar.years and calendar.is_open(day):
                 historical.add(day)
             day += timedelta(days=1)
     backlog.update(historical)
     if snapshot_day < today and (latest is None or latest <= snapshot_day):
         backlog.add(snapshot_day)
-    historical = sorted(day for day in backlog if day < today and (day in available or day == snapshot_day))
+    backlog = {day for day in backlog if day.year not in calendar.years or calendar.is_open(day)}
+    historical = sorted(day for day in backlog if day.year in calendar.years and day < today and (day in available or day == snapshot_day))
     missing = sorted(day.isoformat() for day in backlog - available if day < today and day != snapshot_day)
     if missing:
         print(f"historical weekdays without a daily status source: {', '.join(missing)}", file=sys.stderr)
-    if now.weekday() < 5 and now.strftime("%H:%M") >= DAILY_STATUS_START:
+    if calendar.is_open(today) and now.strftime("%H:%M") >= DAILY_STATUS_START:
         historical.append(today)
         backlog.add(today)
-    if backlog:
+    if backlog or backlog_file.exists():
         atomic_write(backlog_file, json.dumps({"days": [day.strftime("%Y%m%d") for day in sorted(backlog)]}))
 
     failures = []
@@ -363,14 +367,18 @@ def stage_publish(exec_dir, daily_file, state_file, day, state, rows, rules, sta
 
 
 def run(args, now):
+    calendar = args.calendar
     if args.startup_check:
         startup_backfill(args, now)
         return
     day = args.import_only or now.strftime("%Y%m%d")
-    import_security.date(day)
+    if not calendar.is_open(import_security.date(day)):
+        if args.import_only:
+            raise ValueError(f"{day} is not a trading day")
+        return
     if not args.import_only:
         market_time = now.strftime("%H:%M")
-        if now.weekday() >= 5 or not DAILY_STATUS_START <= market_time <= DAILY_STATUS_END:
+        if not DAILY_STATUS_START <= market_time <= DAILY_STATUS_END:
             return
     daily_file = args.output / f"security_daily_status_{day}.csv"
     state_file = args.output / f".security_daily_status_{day}.json"
@@ -424,8 +432,9 @@ def main():
     mode.add_argument("--import-only", metavar="YYYYMMDD")
     mode.add_argument("--startup-check", action="store_true")
     args = parser.parse_args()
+    args.calendar = TradingCalendar.load(args.exec_dir)
     if args.startup_check:
-        startup_timer(datetime.now(MARKET_TZ))
+        startup_timer(datetime.now(MARKET_TZ), args.calendar)
         if not args.output.is_dir():
             print(f"{args.output}: no daily status directory; loading committed MySQL data")
             return

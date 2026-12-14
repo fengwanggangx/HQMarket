@@ -6,6 +6,8 @@
 #include "../../database/CDBEngine.h"
 #include "HQTestBoundaries.h"
 #include <cstdlib>
+#include <fstream>
+#include "../../common/datetime.h"
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -168,6 +170,23 @@ public:
 		Check(center.Initialize(), "center initialization");
 		std::filesystem::path root = std::filesystem::current_path() / ("routing-runtime-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 		std::filesystem::create_directories(root / "data");
+		{
+			using namespace std::chrono;
+			using datetime::Market;
+			auto ini = root / "calendar.ini";
+			std::ofstream(ini) << "[System]\nholiday_list=20260215-20260223;20261001-20261007;\n"
+				"holiday_list_hk=20260217-20260219;20261001;20261019;\n";
+			datetime::TradingCalendar calendar;
+			Check(calendar.Load(ini), "read trading calendar");
+			Check(calendar.NextTradingDay(sys_days{2026y/February/13}, Market::Mainland) == sys_days{2026y/February/24}, "Spring Festival");
+			Check(calendar.PreviousTradingDay(sys_days{2026y/October/8}, Market::Mainland) == sys_days{2026y/September/30}, "National Day");
+			Check(calendar.IsTradingDay(sys_days{2026y/October/2}, Market::HongKong) &&
+				!calendar.IsTradingDay(sys_days{2026y/October/19}, Market::HongKong), "independent HK calendar");
+			Check(!calendar.IsTradingDay(sys_days{2026y/October/10}, Market::Mainland), "weekend remains closed");
+			Check(!calendar.NextTradingDay(sys_days{2026y/December/31}, Market::HongKong), "unknown year");
+			std::ofstream(ini) << "[System]\nholiday_list=20260230;\nholiday_list_hk=20260101;\n";
+			Check(!calendar.Load(ini), "reject invalid dates");
+		}
 		db::CConnectParam params("", 0, "", "", (root / "data" / "hqmarket.db").string(), "");
 		Check(0 == CDBEngine::InstancePtr()->Initialize(db::em_database::sqlite, params), "open legacy SQLite fixture");
 		{
@@ -312,6 +331,24 @@ public:
 				1700000000000, 1700000000000, nullptr);
 			Check(state.m_historyCalls == calls + 1 && 1 == result.size() && result.front().m_completed &&
 				45678 == result.front().m_close_price, "live refresh cannot mask confirmed daily bar");
+		}
+		{
+			std::filesystem::create_directories(root / "ini");
+			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260101;\nholiday_list_hk=20260101;\n";
+			auto read = [&]() {
+				return service.m_engine.QueryBars({ "600999", market::Exchange::sse }, market::Channel::bar_1d,
+					1767916800000, 1768176000000, nullptr);
+			};
+			auto first = read();
+			Check(first.size() == 2 && !first[0].m_completed, "no confirmation from single response");
+			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260112;\nholiday_list_hk=20260101;\n";
+			auto holiday = read();
+			Check(holiday.size() == 2 && !holiday[0].m_completed, "holiday cannot confirm a previous close");
+			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260101;\nholiday_list_hk=20260101;\n";
+			auto second = read();
+			Check(second.size() == 2 && second[0].m_completed && second[0].m_end_time == 1767942000000 &&
+				second[0].m_data_version == 1 && !second[0].m_basis_version.empty() && !second[1].m_completed,
+				"Friday close confirmed by matching refresh and Monday trade only");
 		}
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };
 

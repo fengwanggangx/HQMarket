@@ -18,6 +18,52 @@
 
 namespace
 {
+	// Provider daily timestamps encode the market date as UTC midnight.
+	void ConfirmHistory(const datetime::TradingCalendar& calendar, const std::vector<market::CBar>& stored,
+		std::vector<market::CBar>& fresh)
+	{
+		using namespace std::chrono;
+		constexpr auto cn = datetime::Market::Mainland;
+		constexpr std::int64_t dayMs = 86400000;
+		const auto today = floor<days>(system_clock::now() + hours{8});
+		auto valid = [&](const market::CBar& bar)
+		{
+			return bar.m_begin_time > 0 && bar.m_begin_time % dayMs == 0 &&
+				bar.m_adjustment == "none" && bar.m_volume > 0 && bar.m_low_price > 0 &&
+				bar.m_low_price <= bar.m_open_price && bar.m_open_price <= bar.m_high_price &&
+				bar.m_low_price <= bar.m_close_price && bar.m_close_price <= bar.m_high_price &&
+				(bar.m_source == "akshare" || bar.m_source == "tencent");
+		};
+		for (std::size_t i = 1; i < fresh.size(); ++i)
+			if (fresh[i - 1].m_begin_time >= fresh[i].m_begin_time)
+				return;
+		for (std::size_t i = 1; i < fresh.size(); ++i)
+		{
+			auto& bar = fresh[i - 1];
+			const auto& next = fresh[i];
+			if (bar.m_completed || bar.m_data_version || bar.m_end_time || !bar.m_basis_version.empty() ||
+				!valid(bar) || !valid(next) || bar.m_source != next.m_source)
+				continue;
+			const sys_days date{days{bar.m_begin_time / dayMs}};
+			const sys_days following{days{next.m_begin_time / dayMs}};
+			if (following > today || !calendar.IsTradingDay(date, cn) || calendar.NextTradingDay(date, cn) != following)
+				continue;
+			auto saved = std::ranges::lower_bound(stored, bar.m_begin_time, {}, &market::CBar::m_begin_time);
+			if (saved == stored.end() || saved->m_begin_time != bar.m_begin_time || saved->m_completed ||
+				saved->m_data_version || saved->m_end_time || !saved->m_basis_version.empty() ||
+				saved->m_source != bar.m_source || saved->m_adjustment != bar.m_adjustment ||
+				saved->m_price_scale != bar.m_price_scale || saved->m_volume != bar.m_volume ||
+				saved->m_open_price != bar.m_open_price || saved->m_close_price != bar.m_close_price ||
+				saved->m_high_price != bar.m_high_price || saved->m_low_price != bar.m_low_price)
+				continue;
+			// Local revision 1 for a revalidated unadjusted historical close, never a live signal.
+			bar.m_completed = true;
+			bar.m_end_time = bar.m_begin_time + 7 * 3600000;
+			bar.m_data_version = 1;
+			bar.m_basis_version = "cn-none-calendar-v1";
+		}
+	}
+
 	bool VerifyReferenceDirectory(const std::filesystem::path& path, std::int64_t finished, bool hongKong, CHQRecorder::CMarketSnapshot& snapshot)
 	{
 		std::chrono::sys_days day{ std::chrono::days{ market::MarketDateIndex(finished) } };
@@ -1073,6 +1119,13 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 	std::vector<market::CBar> providerBars = m_akshare.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus);
 	if (!providerBars.empty())
 	{
+		if (channel == market::Channel::bar_1d &&
+			(security.m_market == market::Exchange::sse || security.m_market == market::Exchange::szse))
+		{
+			datetime::TradingCalendar calendar;
+			if (calendar.Load(m_market_root / "ini" / "system.ini"))
+				ConfirmHistory(calendar, bars, providerBars);
+		}
 		std::map<std::int64_t, market::CBar> mergedBars;
 		for (const market::CBar& bar : bars)
 		{

@@ -1,4 +1,5 @@
 #include "../log/CLogger.h"
+#include "../common/datetime.h"
 #include "CMooTdxProvider.h"
 #include <Python.h>
 #include <algorithm>
@@ -250,8 +251,12 @@ namespace provider
 				std::chrono::sys_days date{ std::chrono::days{ day } };
 				std::chrono::year_month_day localDate{ date };
 				int dateNumber = static_cast<int>(localDate.year()) * 10000 + static_cast<int>(static_cast<unsigned>(localDate.month())) * 100 + static_cast<int>(static_cast<unsigned>(localDate.day()));
+				datetime::TradingCalendar holidays;
+				const bool loaded = holidays.Load(calendarPath.parent_path() / "system.ini");
+				if (!loaded || !holidays.Covers(date, datetime::Market::Mainland) || !holidays.Covers(date, datetime::Market::HongKong))
+					CLogger::Write(Level::Error, "market", "Missing or invalid trading calendar for ", dateNumber);
 				std::ifstream calendar(calendarPath);
-				if (!calendar.is_open() && std::chrono::weekday{ date }.iso_encoding() <= 5)
+				if (!calendar.is_open())
 				{
 					mainlandSessions = { { 555, 690 }, { 780, 905 } };
 					hongKongSessions = { { 540, 720 }, { 780, 970 } };
@@ -267,6 +272,10 @@ namespace provider
 						("HK" == market ? hongKongSessions : mainlandSessions).emplace_back(begin, end);
 					}
 				}
+				if (!holidays.IsTradingDay(date, datetime::Market::Mainland))
+					mainlandSessions.clear();
+				if (!holidays.IsTradingDay(date, datetime::Market::HongKong))
+					hongKongSessions.clear();
 			}
 			bool scanHongKong = !hongKong.empty() && InMarketSession(now, hongKongSessions) && nextHongKong <= std::chrono::steady_clock::now();
 			bool scanMainland = scanOffset < scanSecurities.size() && InMarketSession(now, mainlandSessions);

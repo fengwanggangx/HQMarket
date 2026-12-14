@@ -7,12 +7,13 @@ from pathlib import Path
 import sqlite3
 import struct
 import zipfile
+from trading_calendar import TradingCalendar
 
 CN = dt.timezone(dt.timedelta(hours=8))
 DAY = struct.Struct("<IIIIIfII")
 
 
-def archive_history(raw, stamp, previous):
+def archive_history(raw, stamp, previous, calendar):
     """Read one TDX A-share .day file. Exclude current session and future rows."""
     if not raw or len(raw) % DAY.size:
         raise ValueError("invalid day record length")
@@ -25,6 +26,8 @@ def archive_history(raw, stamp, previous):
         if day >= stamp or not shares:
             continue
         date = dt.date(day // 10000, day // 100 % 100, day % 100)
+        if date.year in calendar.years and not calendar.is_open(date):
+            raise ValueError("archive contains holiday trade")
         if date.weekday() >= 5 or not (0 < low <= opening <= high and low <= close <= high):
             raise ValueError("invalid archive bar")
         result.append((day, high * 10000, shares))
@@ -79,7 +82,9 @@ def windows(stamp, key, history):
 
 
 
-def refresh(target, inbox, today):
+def refresh(target, inbox, today, calendar):
+    if not calendar.is_open(today):
+        return "Market closed"
     stamp = int(today.strftime("%Y%m%d"))
     path = inbox / f"{stamp}.zip"
     if inbox.is_symlink() or path.is_symlink():
@@ -108,6 +113,8 @@ def refresh(target, inbox, today):
                     raise ValueError("duplicate day file")
                 files[name] = item
         previous = verify_archive(archive, files, snapshot, stamp)
+        if previous != int(calendar.previous(today).strftime("%Y%m%d")):
+            raise ValueError("archive does not end on preceding trading day")
         # Stage outside the main database so ZIP processing never holds its writer lock.
         target.execute("CREATE TEMP TABLE IF NOT EXISTS staged AS SELECT 0 session,0 days,'' symbol,0 exchange,0 high6,0 volume5 WHERE 0")
         target.execute("DELETE FROM staged")
@@ -116,7 +123,7 @@ def refresh(target, inbox, today):
             if not item or item.file_size > 2000000:
                 continue
             try:
-                history = archive_history(archive.read(item), stamp, previous)
+                history = archive_history(archive.read(item), stamp, previous, calendar)
             except ValueError:
                 continue
             target.executemany("INSERT INTO staged VALUES(?,?,?,?,?,?)", windows(stamp, key, history))
@@ -146,7 +153,7 @@ def main():
     with (root / "data/screen_daily.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=20) as target:
-            print(refresh(target, args.inbox, dt.datetime.now(CN).date()))
+            print(refresh(target, args.inbox, dt.datetime.now(CN).date(), TradingCalendar.load(root)))
 
 
 if __name__ == "__main__":

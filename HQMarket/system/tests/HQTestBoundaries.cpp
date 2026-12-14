@@ -195,6 +195,20 @@ namespace provider
 			}
 			return {};
 		}
+		if ("600999" == security.m_code)
+		{
+			market::CBar bar;
+			bar.m_security = security;
+			bar.m_channel = channel;
+			bar.m_begin_time = 1767916800000; // 2026-01-09 UTC
+			bar.m_open_price = bar.m_low_price = 10000;
+			bar.m_close_price = bar.m_high_price = 12000;
+			bar.m_volume = 1234;
+			bar.m_source = "tencent";
+			auto next = bar;
+			next.m_begin_time += 3 * 86400000;
+			return { bar, next };
+		}
 		if (begin > 1700000000000 || end < 1700000000000)
 		{
 			return {};
