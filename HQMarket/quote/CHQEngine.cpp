@@ -1,4 +1,5 @@
 #include "CHQEngine.h"
+#include "DailyClose.h"
 #include "../common/datetime.h"
 #include "../database/IDataBase.h"
 #include "../common/utility.h"
@@ -20,7 +21,7 @@ namespace
 {
 	// Provider daily timestamps encode the market date as UTC midnight.
 	void ConfirmHistory(const datetime::TradingCalendar& calendar, const std::vector<market::CBar>& stored,
-		std::vector<market::CBar>& fresh)
+		std::vector<market::CBar>& fresh, const market::CQuote* snapshot)
 	{
 		using namespace std::chrono;
 		constexpr auto cn = datetime::Market::Mainland;
@@ -37,17 +38,30 @@ namespace
 		for (std::size_t i = 1; i < fresh.size(); ++i)
 			if (fresh[i - 1].m_begin_time >= fresh[i].m_begin_time)
 				return;
-		for (std::size_t i = 1; i < fresh.size(); ++i)
+		for (std::size_t i = 0; i < fresh.size(); ++i)
 		{
-			auto& bar = fresh[i - 1];
-			const auto& next = fresh[i];
-			if (bar.m_completed || bar.m_data_version || bar.m_end_time || !bar.m_basis_version.empty() ||
-				!valid(bar) || !valid(next) || bar.m_source != next.m_source)
+			auto& bar = fresh[i];
+			if (bar.m_completed || bar.m_data_version || bar.m_end_time || !bar.m_basis_version.empty() || !valid(bar))
 				continue;
 			const sys_days date{days{bar.m_begin_time / dayMs}};
-			const sys_days following{days{next.m_begin_time / dayMs}};
-			if (following > today || !calendar.IsTradingDay(date, cn) || calendar.NextTradingDay(date, cn) != following)
+			if (date > today || !calendar.IsTradingDay(date, cn))
 				continue;
+			if (date == today && snapshot)
+			{
+				if (!market::MatchesClosingSnapshot(bar, *snapshot,
+					duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count()))
+					continue;
+			}
+			else
+			{
+				if (i + 1 == fresh.size())
+					continue;
+				const auto& next = fresh[i + 1];
+				const sys_days following{days{next.m_begin_time / dayMs}};
+				if (!valid(next) || bar.m_source != next.m_source || following > today ||
+					calendar.NextTradingDay(date, cn) != following)
+					continue;
+			}
 			auto saved = std::ranges::lower_bound(stored, bar.m_begin_time, {}, &market::CBar::m_begin_time);
 			if (saved == stored.end() || saved->m_begin_time != bar.m_begin_time || saved->m_completed ||
 				saved->m_data_version || saved->m_end_time || !saved->m_basis_version.empty() ||
@@ -1124,7 +1138,20 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 		{
 			datetime::TradingCalendar calendar;
 			if (calendar.Load(m_market_root / "ini" / "system.ini"))
-				ConfirmHistory(calendar, bars, providerBars);
+			{
+				std::optional<market::CQuote> closing;
+				{
+					std::shared_lock lock(m_snapshot_mutex);
+					if (m_snapshots[0])
+						for (const auto& quote : m_snapshots[0]->m_quotes)
+							if (quote.m_security == security)
+							{
+								closing = quote;
+								break;
+							}
+				}
+				ConfirmHistory(calendar, bars, providerBars, closing ? &*closing : nullptr);
+			}
 		}
 		std::map<std::int64_t, market::CBar> mergedBars;
 		for (const market::CBar& bar : bars)

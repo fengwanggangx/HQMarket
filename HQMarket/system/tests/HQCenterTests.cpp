@@ -1,3 +1,4 @@
+#include "../../quote/DailyClose.h"
 #include "../CHQCenter.h"
 #include "../../request/request.pb.h"
 #include "../CHQService.h"
@@ -339,6 +340,23 @@ public:
 				return service.m_engine.QueryBars({ "600999", market::Exchange::sse }, market::Channel::bar_1d,
 					1767916800000, 1768176000000, nullptr);
 			};
+			market::CBar sample{};
+			market::CQuote quote{};
+			sample.m_begin_time = 1767916800000;
+			sample.m_source = quote.m_source = "tencent";
+			sample.m_price_scale = quote.m_price_scale = 4;
+			sample.m_open_price = sample.m_high_price = sample.m_low_price = sample.m_close_price = 100;
+			quote.m_open_price = quote.m_high_price = quote.m_low_price = quote.m_last_price = 100;
+			quote.m_volume = sample.m_volume = 50;
+			const auto now = 1767942600000LL;
+			quote.m_receive_time = quote.m_exchange_time = now - 1;
+			Check(market::MatchesClosingSnapshot(sample, quote, now), "post-close snapshot");
+			quote.m_exchange_time = 1767941999999;
+			Check(!market::MatchesClosingSnapshot(sample, quote, now), "intraday snapshot");
+			quote.m_exchange_time = now;
+			quote.m_receive_time = now;
+			++quote.m_volume;
+			Check(!market::MatchesClosingSnapshot(sample, quote, now), "volume mismatch");
 			auto first = read();
 			Check(first.size() == 2 && !first[0].m_completed, "no confirmation from single response");
 			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260112;\nholiday_list_hk=20260101;\n";

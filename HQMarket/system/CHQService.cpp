@@ -1173,7 +1173,9 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 		bFirst = false;
 		out << "{\"begin_time_ms\":" << bar.m_begin_time << ",\"open\":" << bar.m_open_price
 			<< ",\"high\":" << bar.m_high_price << ",\"low\":" << bar.m_low_price << ",\"close\":" << bar.m_close_price
-			<< ",\"volume\":" << bar.m_volume << ",\"price_scale\":" << bar.m_price_scale << "}";
+			<< ",\"volume\":" << bar.m_volume << ",\"price_scale\":" << bar.m_price_scale
+			<< ",\"completed\":" << (bar.m_completed ? "true" : "false")
+			<< ",\"end_time_ms\":" << bar.m_end_time << ",\"data_version\":\"" << bar.m_data_version << "\"}";
 	}
 	out << ']';
 	return out.str();

@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify mainland daily closes through local HQMarket
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/projects/HQMarket
+ExecStart=/usr/bin/python3 -B /root/projects/HQMarket/tools/review_daily.py --exec-dir /root/projects/HQMarket/exec/release
+NoNewPrivileges=true
+UMask=0077
+TimeoutStartSec=30min
