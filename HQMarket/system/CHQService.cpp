@@ -418,6 +418,23 @@ bool CHQService::HandleScreen(net::_TyConnectionId id, const CRequest& req)
 			}
 		}
 
+		// Snapshots recorded before names were persisted can still use today's directory.
+		if (std::ranges::any_of(snapshot->m_security_infos, [](const auto& info)
+			{ return info.m_kind == market::SecurityKind::aShare && info.m_name.empty(); }))
+		{
+			std::unordered_map<market::CSecurity, std::string, market::CSecurityHash> names;
+			for (const auto& stock : m_engine.QuerySecurityInfos())
+			{
+				if (stock.m_kind == market::SecurityKind::aShare)
+					names.emplace(stock.m_security, stock.m_name);
+			}
+			for (auto& info : snapshot->m_security_infos)
+			{
+				auto found = names.find(info.m_security);
+				if (info.m_name.empty() && found != names.end())
+					info.m_name = found->second;
+			}
+		}
 		std::vector<CStockScreenService::CCandidate> candidates;
 		std::vector<const market::CSecurityInfo*> securities;
 		candidates.reserve(snapshot->m_security_infos.size());

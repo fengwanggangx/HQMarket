@@ -73,6 +73,7 @@ bool CHQRecorder::Open(const std::filesystem::path& path)
 	m_open = Exec("PRAGMA journal_mode=WAL;") &&
 			 Exec("PRAGMA synchronous=NORMAL;") &&
 			 Exec("CREATE TABLE IF NOT EXISTS bar(symbol TEXT NOT NULL, exchange INTEGER NOT NULL, channel INTEGER NOT NULL, begin_time INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, turnover INTEGER NOT NULL, price_scale INTEGER NOT NULL, adjustment TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(symbol, exchange, channel, begin_time, adjustment));") &&
+			 Exec("CREATE TABLE IF NOT EXISTS screen_window(session INTEGER NOT NULL, days INTEGER NOT NULL, symbol TEXT NOT NULL, exchange INTEGER NOT NULL, high6 INTEGER NOT NULL, volume5 INTEGER NOT NULL, PRIMARY KEY(session,days,symbol,exchange)) WITHOUT ROWID;") &&
 			 Exec("CREATE TABLE IF NOT EXISTS sync_state(dataset TEXT PRIMARY KEY, cursor TEXT NOT NULL, updated_at INTEGER NOT NULL);");
 
 	if (m_open)
@@ -400,7 +401,11 @@ CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int
 		" COUNT(CASE WHEN day<=" + std::to_string(days) + " AND high>0 AND price_scale BETWEEN 0 AND 6 THEN 1 END),"
 		" AVG(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN volume END),"
 		" COUNT(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN 1 END)"
-		" FROM ranked WHERE day<=" + std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange";
+		" FROM ranked WHERE day<=" + std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange"
+		" UNION ALL SELECT symbol,exchange,high6,days,volume5/5.0,CASE WHEN volume5>0 THEN 5 ELSE 0 END"
+		" FROM screen_window WHERE days=" + std::to_string(days) +
+		" AND session=CAST(strftime('%Y%m%d'," + std::to_string(sessionStart / 1000) +
+		",'unixepoch','+8 hours') AS INTEGER) AND high6>0 AND exchange IN (1,2)";
 
 	_TyScreenHistory result;
 	std::unique_lock<std::shared_mutex> lock(m_db_mutex);
@@ -428,7 +433,7 @@ CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int
 		{
 			entry.m_average_volume = average;
 		}
-		result.emplace(market::FmtSecurityString(db::to_string(row[0]), static_cast<market::Exchange>(exchange)), std::move(entry));
+		result.insert_or_assign(market::FmtSecurityString(db::to_string(row[0]), static_cast<market::Exchange>(exchange)), std::move(entry));
 	}
 	return result;
 }

@@ -263,6 +263,14 @@ public:
 			Check(stats.contains("600519.SSE") && 1300000 == stats.at("600519.SSE").m_high,
 				"breakout uses most recent completed days and excludes current session");
 			Check(300.0 == stats.at("600519.SSE").m_average_volume, "volume baseline uses five prior sessions");
+			Check(0 == sqlite->ExecUpdate("INSERT INTO screen_window VALUES(19700411,3,'000001',2,12345678,2501)"),
+				"publish daily screening fixture");
+			auto screen = recorder.QueryScreenHistory(3, sessionStart);
+			Check(screen.contains("000001.SZSE") && screen.at("000001.SZSE").m_high == 12345678 &&
+				screen.at("000001.SZSE").m_average_volume == 500.2, "screen uses same-session historical high and volume");
+			Check(!recorder.QueryScreenHistory(4, sessionStart).contains("000001.SZSE") &&
+				!recorder.QueryScreenHistory(3, sessionStart + Day).contains("000001.SZSE"),
+				"other lookbacks and sessions cannot reuse a screen window");
 		}
 		Check(service.Initialize(root, root / "data" / "test.sqlite", false), "service initialization with offline sources and SQLite");
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };

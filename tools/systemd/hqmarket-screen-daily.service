@@ -1,0 +1,13 @@
+[Unit]
+Description=Import authorized local HQMarket screening history
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/projects/HQMarket
+ExecStart=/usr/bin/python3 -B /root/projects/HQMarket/tools/screen_daily.py --exec-dir /root/projects/HQMarket/exec/release --inbox /root/projects/HQMarket/exec/release/data/screen-inbox
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=true
+UMask=0077
+Nice=10
+TimeoutStartSec=10min
