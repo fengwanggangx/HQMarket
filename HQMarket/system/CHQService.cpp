@@ -675,7 +675,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 	CRequest response;
 	if (market::Channel::quote == channel)
 	{
-		std::optional<market::CQuote> quote = m_engine.QueryQuote(security);
+		std::optional<market::CQuote> quote = m_engine.QueryDisplayQuote(security);
 		pResult->set_found(quote.has_value());
 		if (quote.has_value())
 		{
@@ -804,7 +804,7 @@ std::string CHQService::MetricsText(std::size_t nClients) const
 
 std::string CHQService::QuoteJson(const std::string& strSecurity) const
 {
-	std::optional<market::CQuote> quote = m_engine.QueryQuote(ParseSecurity(strSecurity));
+	std::optional<market::CQuote> quote = m_engine.QueryDisplayQuote(ParseSecurity(strSecurity));
 	if (!quote.has_value())
 	{
 		return "{}";

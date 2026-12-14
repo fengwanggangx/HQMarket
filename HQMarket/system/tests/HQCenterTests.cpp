@@ -121,6 +121,7 @@ class CHQRoutingTests
 		quote.m_last_price = 11000;
 		snapshot.m_quotes.push_back(quote);
 		Check(recorder.SaveMarketSnapshot(snapshot, false, true, true), "save complete market overview");
+		Check(recorder.SaveMarketSnapshot(snapshot), "save display quote fixture");
 		snapshot.m_version = 101;
 		snapshot.m_finished_at += dayLength;
 		snapshot.m_quotes.front().m_exchange_time += dayLength;
@@ -130,6 +131,10 @@ class CHQRoutingTests
 
 		CHQEngine engine;
 		Check(engine.Initialize(root, root / "data" / "test.sqlite", true), "initialize engine from stored overview snapshots");
+		auto display = engine.QueryDisplayQuote(info.m_security);
+		Check(display && display->m_stale && display->m_exchange_time == firstDay && display->m_last_price == 11000,
+			"restored quote must retain timestamp and be marked stale");
+		Check(!engine.QueryQuote(info.m_security), "restored quote must not populate live subscription cache");
 		std::optional<CHQEngine::CMarketOverview> complete = engine.QueryMarketOverview(firstDay + 3600000);
 		Check(complete.has_value() && complete->m_complete && complete->m_limits_available && 1 == complete->m_limit_up,
 			"after-hours overview restores the same day's complete round and its limits");
@@ -191,8 +196,13 @@ public:
 			quote.m_last_price = 20000;
 			quote.m_pre_close = 18000;
 			snapshot.m_quotes.push_back(quote);
+			market::CSecurityInfo stock;
+			stock.m_security = quote.m_security;
+			stock.m_name = "*ST 测试";
+			snapshot.m_security_infos.push_back(stock);
 			Check(recorder.SaveMarketSnapshot(snapshot), "persist market snapshot");
 			Check(recorder.SaveMarketSnapshot(snapshot, false, true), "persist complete mainland market snapshot");
+			snapshot.m_security_infos.clear();
 			snapshot.m_version = 43;
 			snapshot.m_quotes.front().m_security = { "00700", market::Exchange::hkex };
 			market::CSecurityInfo info;
@@ -205,6 +215,8 @@ public:
 			Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen migrated bars table");
 			std::optional<CHQRecorder::CMarketSnapshot> restored = recorder.LoadMarketSnapshot();
 			std::optional<CHQRecorder::CMarketSnapshot> complete = recorder.LoadMarketSnapshot(false, true);
+			Check(restored && restored->m_security_infos.size() == 1 && restored->m_security_infos.front().m_name == stock.m_name,
+				"stock name for ST screening survives restart");
 			Check(complete.has_value() && 42 == complete->m_version && complete->m_directory_verified,
 				"complete market snapshot survives restart independently of latest snapshots");
 			Check(restored.has_value() && 1 == restored->m_quotes.size() && 18000 == restored->m_quotes.front().m_pre_close,

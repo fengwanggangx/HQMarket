@@ -143,6 +143,7 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 			writer.Int64(info.m_limit_down);
 			writer.Bool(info.m_no_price_limit);
 		}
+		writer.String(info.m_name.c_str());
 		writer.EndArray();
 	}
 	writer.EndArray();
@@ -215,7 +216,17 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 	snapshot.m_directory_verified = 7 == data.Size() && data[6].IsTrue();
 	for (const auto& row : data[4].GetArray())
 	{
-		if (!row.IsArray() || (3 != row.Size() && 4 != row.Size() && 7 != row.Size()) || !row[0].IsString() || !row[1].IsInt() || !row[2].IsInt() || (4 <= row.Size() && !row[3].IsString()) || (7 == row.Size() && (!row[4].IsInt64() || !row[5].IsInt64() || !row[6].IsBool())))
+		if (!row.IsArray())
+		{
+			return std::nullopt;
+		}
+		const auto size = row.Size();
+		const bool hasLimits = size == 7 || size == 8;
+		const bool hasName = size == 5 || size == 8;
+		if ((size != 3 && size != 4 && !hasLimits && !hasName) ||
+			!row[0].IsString() || !row[1].IsInt() || !row[2].IsInt() ||
+			(size >= 4 && !row[3].IsString()) || (hasName && !row[size - 1].IsString()) ||
+			(hasLimits && (!row[4].IsInt64() || !row[5].IsInt64() || !row[6].IsBool())))
 		{
 			return std::nullopt;
 		}
@@ -226,7 +237,11 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		{
 			info.m_status = row[3].GetString();
 		}
-		if (7 == row.Size())
+		if (hasName)
+		{
+			info.m_name = row[size - 1].GetString();
+		}
+		if (hasLimits)
 		{
 			info.m_limit_up = row[4].GetInt64();
 			info.m_limit_down = row[5].GetInt64();

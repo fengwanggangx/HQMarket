@@ -92,6 +92,7 @@ public:
 	bool Subscribe(const std::vector<market::CChannelInfo>& infos);
 	bool Unsubscribe(const std::vector<market::CChannelInfo>& infos);
 	std::optional<market::CQuote> QueryQuote(const market::CSecurity& security, std::uint64_t* sequence = nullptr) const;
+	std::optional<market::CQuote> QueryDisplayQuote(const market::CSecurity& security) const;
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus = nullptr);
 	std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
 	CHQRecorder::_TyScreenHistory QueryScreenHistory(int days, std::int64_t sessionStart);

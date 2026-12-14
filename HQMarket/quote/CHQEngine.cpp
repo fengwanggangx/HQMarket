@@ -1019,6 +1019,30 @@ std::optional<market::CQuote> CHQEngine::QueryQuote(const market::CSecurity& sec
 	return m_cache.GetQuote(security, sequence);
 }
 
+std::optional<market::CQuote> CHQEngine::QueryDisplayQuote(const market::CSecurity& security) const
+{
+	if (auto live = QueryQuote(security))
+	{
+		return live;
+	}
+	// A restored snapshot is for display only. Never publish it into the live cache.
+	std::shared_lock<std::shared_mutex> lock(m_snapshot_mutex);
+	const auto& snapshot = m_snapshots[security.m_market == market::Exchange::hkex];
+	if (snapshot)
+	{
+		for (const auto& quote : snapshot->m_quotes)
+		{
+			if (quote.m_security == security && quote.m_last_price > 0 && quote.m_exchange_time > 0)
+			{
+				auto restored = quote;
+				restored.m_stale = true;
+				return restored;
+			}
+		}
+	}
+	return std::nullopt;
+}
+
 std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
 {
 
