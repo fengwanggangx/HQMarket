@@ -1,9 +1,15 @@
+#include "system/CShutdownSignal.h"
 #include "log/CLogger.h"
 #include "system/CBootLoader.h"
 #include <iostream>
 
 int main()
 {
+	if (!CShutdownSignal::Initialize())
+	{
+		std::cerr << "Cannot block shutdown signals\n";
+		return 19;
+	}
 	CLogger::Initialize("hqmarket");
 	CLogger::Write(Level::Info, "startup", "Service starting");
 	CBootLoader boot;

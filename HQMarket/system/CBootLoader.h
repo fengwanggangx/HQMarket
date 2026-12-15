@@ -26,6 +26,7 @@ public:
 
 	bool Initialize();
 	bool Run();
+	void Stop();
 	void Finalize();
 	const std::filesystem::path& GetRoot() const;
 	CPythonRuntime& GetPythonRuntime();

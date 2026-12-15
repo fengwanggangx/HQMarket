@@ -131,6 +131,7 @@
     <ClInclude Include="provider\CAkShareProvider.h" />
     <ClInclude Include="python\CPythonRuntime.h" />
     <ClInclude Include="system\CBootLoader.h" />
+    <ClInclude Include="system\CShutdownSignal.h" />
     <ClInclude Include="system\CHQService.h" />
     <ClInclude Include="system\CHQCenter.h" />
     <ClInclude Include="quote\CHQRecorder.h" />

@@ -1,3 +1,4 @@
+#include "CShutdownSignal.h"
 #include "CBootLoader.h"
 #include "CHQCenter.h"
 #include "CHQService.h"
@@ -179,16 +180,21 @@ bool CBootLoader::Run()
 		return false;
 	}
 
+	CShutdownSignal shutdown([this]()
+	{
+		Stop();
+	});
 	std::jthread t([this]()
 	{
 		m_tcp_server->Start(true);
+		m_http_server->ShutDown();
 	});
 	m_http_server->Start(true);
 	m_tcp_server->ShutDown();
 	return true;
 }
 
-void CBootLoader::Finalize()
+void CBootLoader::Stop()
 {
 	if (nullptr != m_http_server)
 	{
@@ -197,6 +203,14 @@ void CBootLoader::Finalize()
 	if (nullptr != m_tcp_server)
 	{
 		m_tcp_server->ShutDown();
+	}
+}
+
+void CBootLoader::Finalize()
+{
+	Stop();
+	if (nullptr != m_tcp_server)
+	{
 		m_tcp_server->Drain();
 	}
 	if (nullptr != m_http_server)

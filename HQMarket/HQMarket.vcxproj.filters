@@ -249,6 +249,9 @@
     <ClInclude Include="system\CBootLoader.h">
       <Filter>system</Filter>
     </ClInclude>
+    <ClInclude Include="system\CShutdownSignal.h">
+      <Filter>system</Filter>
+    </ClInclude>
     <ClInclude Include="system\CHQService.h">
       <Filter>system</Filter>
     </ClInclude>
