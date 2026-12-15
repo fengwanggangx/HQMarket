@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <thread>
+#include <vector>
 
 class CPythonRuntime;
 
@@ -49,6 +51,19 @@ public:
 	std::string BarsJson(const std::string& strSecurity, const std::string& strChannel, const std::string& strBeginTime, const std::string& strEndTime, int& status, std::optional<std::pair<std::int64_t, std::int64_t>>& returnedRange);
 
 private:
+	struct CBarFeed
+	{
+		market::CChannelInfo m_info;
+		std::uint64_t m_generation{ 0 };
+		std::int64_t m_next_poll{ 0 };
+		std::string m_last_update;
+		std::string m_last_close;
+	};
+
+	void PollBars(std::stop_token stop, const std::filesystem::path& root);
+	void UpdateBarFeeds(const std::vector<market::CChannelInfo>& changes, bool subscribe);
+	void PublishBar(const market::CBar& bar, std::uint64_t generation);
+
 	bool HandleScreen(net::_TyConnectionId id, const CRequest& req);
 	bool HandleQuery(net::_TyConnectionId id, const CRequest& req);
 	bool HandleSubscription(net::_TyConnectionId id, const CRequest& req);
@@ -60,6 +75,10 @@ private:
 	// Sending can synchronously report a disconnect back to this service.
 	std::recursive_mutex m_subscriptions_mutex;
 	CSubscriptionMgr m_subscriptions;
+	std::vector<CBarFeed> m_bar_feeds;
+	std::uint64_t m_bar_generation{ 0 };
+	std::uint64_t m_bar_sequence{ 0 };
+	std::jthread m_bar_worker;
 	std::atomic_uint64_t m_depth_sequence{ 0 };
 	_TyReplyHandler m_handler_reply;
 	_TyBroadcastHandler m_broadcastHandler;

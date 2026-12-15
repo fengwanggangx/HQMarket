@@ -438,6 +438,41 @@ public:
 		center.OnClientNetEvent(disconnected);
 		Check(1 == state.m_unsubscribe_calls && state.m_subscriptions.empty() && 0 == service.m_subscriptions.GetSubscriptionCount(quoteSubscription), "last client disconnect releases source subscription");
 
+		{
+			std::lock_guard<std::recursive_mutex> lock(service.m_subscriptions_mutex);
+			CRequest subscribe = Request(1, _TyRequest::MARKET_SUBSCRIBE, 45);
+			subscribe.SetExtraData("channel", "bar_1m");
+			center.OnRequest(subscribe);
+			Check(state.m_sent.back().second.GetData().has_subscription_ack() && 1 == service.m_bar_feeds.size(), "minute subscription accepted");
+			std::uint64_t generation = service.m_bar_feeds.at(0).m_generation;
+			market::CBar bar;
+			bar.m_security = quoteSubscription.m_security;
+			bar.m_channel = market::Channel::bar_1m;
+			bar.m_begin_time = 60000;
+			state.m_sent.clear();
+			service.PublishBar(bar, generation);
+			service.PublishBar(bar, generation);
+			Check(1 == state.m_sent.size() && state.m_sent.back().second.GetData().has_bar() && !state.m_sent.back().second.GetData().bar().completed(), "deduplicate provisional bars");
+			bar.m_completed = true;
+			service.PublishBar(bar, generation);
+			Check(1 == state.m_sent.size(), "reject incomplete close metadata");
+			bar.m_end_time = 120000;
+			bar.m_data_version = 1;
+			bar.m_basis_version = "unit";
+			service.PublishBar(bar, generation);
+			service.PublishBar(bar, generation);
+			Check(2 == state.m_sent.size() && state.m_sent.back().second.GetData().bar().completed(), "publish final version once");
+			CRequest unsubscribe = Request(1, _TyRequest::MARKET_UNSUBSCRIBE, 46);
+			unsubscribe.SetExtraData("channel", "bar_1m");
+			center.OnRequest(unsubscribe);
+			Check(service.m_bar_feeds.empty(), "unsubscribe stops polling");
+			center.OnRequest(subscribe);
+			state.m_sent.clear();
+			service.PublishBar(bar, generation);
+			Check(state.m_sent.empty(), "ignore stale response after resubscription");
+			center.OnRequest(unsubscribe);
+		}
+
 		CRequest depthRequest = Request(1, _TyRequest::MARKET_SUBSCRIBE, 50);
 		depthRequest.SetExtraData("channel", "depth");
 		center.OnRequest(depthRequest);

@@ -6,6 +6,7 @@
 namespace hqmarket::market::v1
 {
 	class SubscriptionAck;
+	class BarData;
 	class QuoteData;
 	class DepthData;
 	class QueryResponse;
@@ -15,6 +16,7 @@ namespace hqmarket::market::v1
 	class SectorConstituents;
 } // namespace hqmarket::market::v1
 using _TySubscriptionAck = hqmarket::market::v1::SubscriptionAck;
+using _TyBarData = hqmarket::market::v1::BarData;
 using _TyQuoteData = hqmarket::market::v1::QuoteData;
 using _TyDepthData = hqmarket::market::v1::DepthData;
 using _TyQueryResponse = hqmarket::market::v1::QueryResponse;
@@ -149,6 +151,7 @@ public:
 
 	void SetData(const _TySubscriptionAck& value);
 
+	void SetData(const _TyBarData& value);
 	void SetData(const _TyQuoteData& value);
 	void SetData(const _TyDepthData& value);
 	void SetData(const _TyQueryResponse& value);

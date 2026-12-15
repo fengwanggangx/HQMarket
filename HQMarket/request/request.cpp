@@ -79,6 +79,11 @@ void CRequest::SetData(const _TySubscriptionAck& value)
 	m_data->mutable_subscription_ack()->CopyFrom(value);
 }
 
+void CRequest::SetData(const _TyBarData& value)
+{
+	m_data->mutable_bar()->CopyFrom(value);
+}
+
 void CRequest::SetData(const _TyQuoteData& value)
 {
 	m_data->mutable_quote()->CopyFrom(value);

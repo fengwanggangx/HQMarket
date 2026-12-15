@@ -1,6 +1,9 @@
 #include "CHQService.h"
 #include "../business/CStockScreenService.h"
 #include "../common/utility.h"
+#include "../common/datetime.h"
+#include "../log/CLogger.h"
+#include <condition_variable>
 #include "../python/CPythonRuntime.h"
 #include "../request/request.h"
 #include "../request/request.pb.h"
@@ -62,9 +65,15 @@ namespace
 		return result;
 	}
 
-	bool IsRealtimeChannel(market::Channel channel)
+	bool IsBarChannel(market::Channel channel)
 	{
-		return (market::Channel::quote == channel) || (market::Channel::depth == channel);
+		return market::Channel::bar_1m == channel || market::Channel::bar_1d == channel;
+	}
+
+	bool IsRealtimeChannel(const market::CSecurity& security, market::Channel channel)
+	{
+		return market::Channel::quote == channel || market::Channel::depth == channel ||
+			   (IsBarChannel(channel) && (market::Exchange::sse == security.m_market || market::Exchange::szse == security.m_market));
 	}
 
 	market::Channel ParseChannel(const std::string& v)
@@ -219,11 +228,24 @@ CHQService::~CHQService()
 
 bool CHQService::Initialize(const std::filesystem::path& root, const std::filesystem::path& sqlitePath, bool marketScanEnabled)
 {
-	return nullptr != m_python_runtime && m_python_runtime->IsInitialized() && m_engine.Initialize(root, sqlitePath, marketScanEnabled);
+	if (nullptr == m_python_runtime || !m_python_runtime->IsInitialized() || !m_engine.Initialize(root, sqlitePath, marketScanEnabled))
+	{
+		return false;
+	}
+	m_bar_worker = std::jthread([this, root](std::stop_token stop)
+	{
+		PollBars(stop, root);
+	});
+	return true;
 }
 
 void CHQService::Stop()
 {
+	if (m_bar_worker.joinable())
+	{
+		m_bar_worker.request_stop();
+		m_bar_worker.join();
+	}
 	m_engine.Stop();
 }
 
@@ -254,6 +276,7 @@ void CHQService::HandleClientDisconnected(net::_TyConnectionId id)
 	std::vector<market::CChannelInfo> removed = m_subscriptions.RemoveClient(id);
 	if (!removed.empty())
 	{
+		UpdateBarFeeds(removed, false);
 		m_engine.Unsubscribe(removed);
 	}
 }
@@ -290,7 +313,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 			}
 			market::CSecurity security = ParseSecurity(securityValue->second);
 			market::Channel channel = ParseChannel(channelValue->second);
-			if (!security.IsValid() || !IsRealtimeChannel(channel))
+			if (!security.IsValid() || !IsRealtimeChannel(security, channel))
 			{
 				SendError(id, req, 1003, "invalid subscription row");
 				return false;
@@ -302,7 +325,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 	{
 		market::CSecurity security = ParseSecurity(req.GetExtraData("security"));
 		market::Channel channel = ParseChannel(req.GetExtraData("channel"));
-		if (security.IsValid() && IsRealtimeChannel(channel))
+		if (security.IsValid() && IsRealtimeChannel(security, channel))
 		{
 			requested.emplace_back(market::CChannelInfo{ security, channel });
 		}
@@ -316,6 +339,7 @@ bool CHQService::HandleSubscription(net::_TyConnectionId id, const CRequest& req
 	std::vector<market::CChannelInfo> changed = bSubscribe ? m_subscriptions.Subscribe(id, requested) : m_subscriptions.Unsubscribe(id, requested);
 	if (!changed.empty())
 	{
+		UpdateBarFeeds(changed, bSubscribe);
 		if (bSubscribe)
 		{
 			m_engine.Subscribe(changed);
@@ -744,6 +768,114 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 	SetData(response, result, requestId);
 	SendResponse(id, response);
 	return true;
+}
+
+void CHQService::UpdateBarFeeds(const std::vector<market::CChannelInfo>& changes, bool subscribe)
+{
+	for (const auto& info : changes)
+	{
+		if (!IsBarChannel(info.m_channel))
+		{
+			continue;
+		}
+		if (subscribe)
+		{
+			CBarFeed& feed = m_bar_feeds.emplace_back();
+			feed.m_info = info;
+			feed.m_generation = ++m_bar_generation;
+		}
+		else
+		{
+			std::erase_if(m_bar_feeds, [&info](const CBarFeed& feed)
+			{
+				return feed.m_info.m_security == info.m_security && feed.m_info.m_channel == info.m_channel;
+			});
+		}
+	}
+}
+
+void CHQService::PollBars(std::stop_token stop, const std::filesystem::path& root)
+{
+	datetime::TradingCalendar calendar;
+	calendar.Load(root / "ini" / "system.ini");
+	std::mutex mutex;
+	std::condition_variable_any wake;
+	std::unique_lock<std::mutex> waitLock(mutex);
+	while (!stop.stop_requested())
+	{
+		wake.wait_for(waitLock, stop, std::chrono::milliseconds(200), []()
+		{
+			return false;
+		});
+		std::int64_t now = NowMilliseconds();
+		std::int64_t minute = (now / 60000 + 480) % 1440;
+		std::chrono::sys_days today{ std::chrono::days{ (now + 28800000) / 86400000 } };
+		if (stop.stop_requested() || minute < 570 || (minute > 690 && minute < 780) || !calendar.IsTradingDay(today, datetime::Market::Mainland))
+		{
+			continue;
+		}
+		market::CChannelInfo info;
+		std::uint64_t generation = 0;
+		{
+			std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
+			const auto vIter = std::ranges::min_element(m_bar_feeds, {}, &CBarFeed::m_next_poll);
+			if (m_bar_feeds.end() == vIter || now < vIter->m_next_poll || (905 < minute && 0 != vIter->m_next_poll))
+			{
+				continue;
+			}
+			info = vIter->m_info;
+			generation = vIter->m_generation;
+			std::int64_t boundary = (now / 60000 + 1) * 60000;
+			bool nearClose = now % 60000 < 5000 && (market::Channel::bar_1m == info.m_channel || 900 == minute);
+			vIter->m_next_poll = (std::min)(boundary, now + (nearClose ? 1500 : 15000));
+		}
+		try
+		{
+			// A provider timestamp alone never proves that a bar is final.
+			std::int64_t begin = market::Channel::bar_1m == info.m_channel ? (std::min)(now, now / 86400000 * 86400000 + 25200000) - 180000 : now / 86400000 * 86400000;
+			auto bars = m_engine.QueryBars(info.m_security, info.m_channel, begin, now);
+			if (stop.stop_requested() || bars.empty())
+			{
+				continue;
+			}
+			if (!bars.back().m_completed && 1 < bars.size() && bars[bars.size() - 2].m_completed)
+			{
+				PublishBar(bars[bars.size() - 2], generation);
+			}
+			PublishBar(bars.back(), generation);
+		}
+		catch (const std::exception& error)
+		{
+			CLogger::Write(Level::Error, "market", "Bar refresh failed for ", info.m_security.String(), " ", error.what());
+		}
+	}
+}
+
+void CHQService::PublishBar(const market::CBar& bar, std::uint64_t generation)
+{
+	if (bar.m_completed && (bar.m_end_time <= bar.m_begin_time || bar.m_end_time > NowMilliseconds() || 0 == bar.m_data_version || bar.m_basis_version.empty() || "none" != bar.m_adjustment))
+	{
+		return;
+	}
+	_TyBarData data;
+	FillBar(bar, &data);
+	std::string payload = data.SerializeAsString();
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
+	const auto vIter = std::ranges::find(m_bar_feeds, generation, &CBarFeed::m_generation);
+	if (m_bar_feeds.end() == vIter || !m_broadcastHandler || vIter->m_info.m_security != bar.m_security || vIter->m_info.m_channel != bar.m_channel)
+	{
+		return;
+	}
+	std::string& last = bar.m_completed ? vIter->m_last_close : vIter->m_last_update;
+	if (last == payload)
+	{
+		return;
+	}
+	last = std::move(payload);
+	CRequest request;
+	request.SetType(_TyRequest::MARKET_QUOTE_PUSH);
+	SetData(request, data, 0, ++m_bar_sequence);
+	m_broadcastHandler(m_subscriptions.GetSubscriberIds(vIter->m_info), request);
 }
 
 void CHQService::OnQuote(const market::CQuote& quote, std::uint64_t nSequence)
