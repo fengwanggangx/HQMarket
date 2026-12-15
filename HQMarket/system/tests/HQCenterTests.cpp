@@ -176,15 +176,16 @@ public:
 			using datetime::Market;
 			auto ini = root / "calendar.ini";
 			std::ofstream(ini) << "[System]\nholiday_list=20260215-20260223;20261001-20261007;\n"
-				"holiday_list_hk=20260217-20260219;20261001;20261019;\n";
+								  "holiday_list_hk=20260217-20260219;20261001;20261019;\n";
 			datetime::TradingCalendar calendar;
 			Check(calendar.Load(ini), "read trading calendar");
-			Check(calendar.NextTradingDay(sys_days{2026y/February/13}, Market::Mainland) == sys_days{2026y/February/24}, "Spring Festival");
-			Check(calendar.PreviousTradingDay(sys_days{2026y/October/8}, Market::Mainland) == sys_days{2026y/September/30}, "National Day");
-			Check(calendar.IsTradingDay(sys_days{2026y/October/2}, Market::HongKong) &&
-				!calendar.IsTradingDay(sys_days{2026y/October/19}, Market::HongKong), "independent HK calendar");
-			Check(!calendar.IsTradingDay(sys_days{2026y/October/10}, Market::Mainland), "weekend remains closed");
-			Check(!calendar.NextTradingDay(sys_days{2026y/December/31}, Market::HongKong), "unknown year");
+			Check(calendar.NextTradingDay(sys_days{ 2026y / February / 13 }, Market::Mainland) == sys_days{ 2026y / February / 24 }, "Spring Festival");
+			Check(calendar.PreviousTradingDay(sys_days{ 2026y / October / 8 }, Market::Mainland) == sys_days{ 2026y / September / 30 }, "National Day");
+			Check(calendar.IsTradingDay(sys_days{ 2026y / October / 2 }, Market::HongKong) &&
+					  !calendar.IsTradingDay(sys_days{ 2026y / October / 19 }, Market::HongKong),
+				"independent HK calendar");
+			Check(!calendar.IsTradingDay(sys_days{ 2026y / October / 10 }, Market::Mainland), "weekend remains closed");
+			Check(!calendar.NextTradingDay(sys_days{ 2026y / December / 31 }, Market::HongKong), "unknown year");
 			std::ofstream(ini) << "[System]\nholiday_list=20260230;\nholiday_list_hk=20260101;\n";
 			Check(!calendar.Load(ini), "reject invalid dates");
 		}
@@ -272,7 +273,8 @@ public:
 			Check(recorder.UpsertBars({ refresh }), "ignore stale unsigned revision");
 			bars = recorder.QueryBars(bar.m_security, bar.m_channel, 1000, 1000);
 			Check(1 == bars.size() && bars.front().m_close_price == bar.m_close_price &&
-				bars.front().m_completed && bars.front().m_data_version == bar.m_data_version, "preserve completed bar");
+					  bars.front().m_completed && bars.front().m_data_version == bar.m_data_version,
+				"preserve completed bar");
 			refresh.m_begin_time = 2000;
 			refresh.m_data_version = 9;
 			Check(recorder.UpsertBars({ refresh }), "store revision nine");
@@ -307,9 +309,10 @@ public:
 				"publish daily screening fixture");
 			auto screen = recorder.QueryScreenHistory(3, sessionStart);
 			Check(screen.contains("000001.SZSE") && screen.at("000001.SZSE").m_high == 12345678 &&
-				screen.at("000001.SZSE").m_average_volume == 500.2, "screen uses same-session historical high and volume");
+					  screen.at("000001.SZSE").m_average_volume == 500.2,
+				"screen uses same-session historical high and volume");
 			Check(!recorder.QueryScreenHistory(4, sessionStart).contains("000001.SZSE") &&
-				!recorder.QueryScreenHistory(3, sessionStart + Day).contains("000001.SZSE"),
+					  !recorder.QueryScreenHistory(3, sessionStart + Day).contains("000001.SZSE"),
 				"other lookbacks and sessions cannot reuse a screen window");
 		}
 		{
@@ -331,12 +334,14 @@ public:
 			auto result = service.m_engine.QueryBars({ "600036", market::Exchange::sse }, market::Channel::bar_1d,
 				1700000000000, 1700000000000, nullptr);
 			Check(state.m_historyCalls == calls + 1 && 1 == result.size() && result.front().m_completed &&
-				45678 == result.front().m_close_price, "live refresh cannot mask confirmed daily bar");
+					  45678 == result.front().m_close_price,
+				"live refresh cannot mask confirmed daily bar");
 		}
 		{
 			std::filesystem::create_directories(root / "ini");
 			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260101;\nholiday_list_hk=20260101;\n";
-			auto read = [&]() {
+			auto read = [&]()
+			{
 				return service.m_engine.QueryBars({ "600999", market::Exchange::sse }, market::Channel::bar_1d,
 					1767916800000, 1768176000000, nullptr);
 			};
@@ -365,7 +370,7 @@ public:
 			std::ofstream(root / "ini/system.ini") << "[System]\nholiday_list=20260101;\nholiday_list_hk=20260101;\n";
 			auto second = read();
 			Check(second.size() == 2 && second[0].m_completed && second[0].m_end_time == 1767942000000 &&
-				second[0].m_data_version == 1 && !second[0].m_basis_version.empty() && !second[1].m_completed,
+					  second[0].m_data_version == 1 && !second[0].m_basis_version.empty() && !second[1].m_completed,
 				"Friday close confirmed by matching refresh and Monday trade only");
 		}
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };

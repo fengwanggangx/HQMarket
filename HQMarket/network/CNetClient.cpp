@@ -31,10 +31,10 @@ namespace net
 		struct sockaddr_storage addr;
 		socklen_t addrlen = sizeof(addr);
 		memset(&addr, 0, addrlen);
-		if (getsockname(bufferevent_getfd(pEvent), (struct sockaddr*)&addr, &addrlen) == 0)
+		if (0 == getsockname(bufferevent_getfd(pEvent), (struct sockaddr*)&addr, &addrlen))
 		{
 			char host[NI_MAXHOST], port[NI_MAXSERV];
-			if (getnameinfo((struct sockaddr*)&addr, addrlen, host, NI_MAXHOST, port, NI_MAXSERV, NI_NUMERICHOST | NI_NUMERICSERV) == 0)
+			if (0 == getnameinfo((struct sockaddr*)&addr, addrlen, host, NI_MAXHOST, port, NI_MAXSERV, NI_NUMERICHOST | NI_NUMERICSERV))
 			{
 				printf("本地地址: %s:%s\n", host, port);
 			}
@@ -43,10 +43,10 @@ namespace net
 		_TyConnectionID fd = bufferevent_getfd(pEvent);
 		memset(&addr, 0, addrlen);
 		// 获取对端地址
-		if (getpeername(fd, (struct sockaddr*)&addr, &addrlen) == 0)
+		if (0 == getpeername(fd, (struct sockaddr*)&addr, &addrlen))
 		{
 			char host[NI_MAXHOST], port[NI_MAXSERV];
-			if (getnameinfo((struct sockaddr*)&addr, addrlen, host, NI_MAXHOST, port, NI_MAXSERV, NI_NUMERICHOST | NI_NUMERICSERV) == 0)
+			if (0 == getnameinfo((struct sockaddr*)&addr, addrlen, host, NI_MAXHOST, port, NI_MAXSERV, NI_NUMERICHOST | NI_NUMERICSERV))
 			{
 				printf("服务器地址: %s:%s\n", host, port);
 			}
@@ -59,20 +59,20 @@ namespace net
 	{
 
 		// 处理连接关闭事件
-		if ((events & BEV_EVENT_EOF) != 0)
+		if (0 != (events & BEV_EVENT_EOF))
 		{
 			printf("服务器关闭了连接\n");
 		}
 
 		// 处理错误事件
-		if ((events & BEV_EVENT_ERROR) != 0)
+		if (0 != (events & BEV_EVENT_ERROR))
 		{
 			int err = EVUTIL_SOCKET_ERROR();
 			printf("连接错误: %s\n", evutil_socket_error_to_string(err));
 		}
 
 		// 处理超时事件
-		if ((events & BEV_EVENT_TIMEOUT) != 0)
+		if (0 != (events & BEV_EVENT_TIMEOUT))
 		{
 			printf("连接超时\n");
 		}

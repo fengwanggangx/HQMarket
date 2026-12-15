@@ -308,10 +308,10 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 						  Quote(std::to_string(bar.m_data_version)) + "," + Quote(bar.m_basis_version) +
 						  ") ON CONFLICT(symbol,exchange,channel,begin_time,adjustment) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,turnover=" +
 						  (bar.m_hasTurnover ? "excluded.turnover" : "bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version"
-						  " WHERE bar.completed=0 OR bar.end_time<=bar.begin_time OR bar.data_version='0'"
-						  " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
-						  " AND (length(excluded.data_version)>length(bar.data_version) OR"
-						  " (length(excluded.data_version)=length(bar.data_version) AND excluded.data_version>=bar.data_version)))";
+																					   " WHERE bar.completed=0 OR bar.end_time<=bar.begin_time OR bar.data_version='0'"
+																					   " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
+																					   " AND (length(excluded.data_version)>length(bar.data_version) OR"
+																					   " (length(excluded.data_version)=length(bar.data_version) AND excluded.data_version>=bar.data_version)))";
 		if (!Exec(sql))
 		{
 			bOk = false;
@@ -394,20 +394,25 @@ CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int
 		"WITH unadjusted AS (SELECT symbol,exchange,begin_time,high,volume,price_scale,source,"
 		" ROW_NUMBER() OVER (PARTITION BY symbol,exchange,begin_time ORDER BY adjustment DESC) AS revision"
 		" FROM bar WHERE channel=5 AND exchange IN (1,2) AND adjustment IN ('','none') AND completed=1"
-		" AND begin_time>= " + std::to_string(sessionStart - 86400000LL * (3 * (std::max)(days, 5) + 14)) +
+		" AND begin_time>= " +
+		std::to_string(sessionStart - 86400000LL * (3 * (std::max)(days, 5) + 14)) +
 		" AND begin_time<" + std::to_string(sessionStart) + " AND end_time>begin_time AND end_time<=" + std::to_string(sessionStart) +
 		"), ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol,exchange ORDER BY begin_time DESC) AS day"
 		" FROM unadjusted WHERE revision=1)"
 		" SELECT symbol,exchange,"
-		" MAX(CASE WHEN day<=" + std::to_string(days) +
+		" MAX(CASE WHEN day<=" +
+		std::to_string(days) +
 		" AND high>0 THEN high * CASE price_scale WHEN 0 THEN 1000000 WHEN 1 THEN 100000 WHEN 2 THEN 10000"
 		" WHEN 3 THEN 1000 WHEN 4 THEN 100 WHEN 5 THEN 10 WHEN 6 THEN 1 END END),"
-		" COUNT(CASE WHEN day<=" + std::to_string(days) + " AND high>0 AND price_scale BETWEEN 0 AND 6 THEN 1 END),"
-		" AVG(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN volume END),"
-		" COUNT(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN 1 END)"
-		" FROM ranked WHERE day<=" + std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange"
-		" UNION ALL SELECT symbol,exchange,high6,days,volume5/5.0,CASE WHEN volume5>0 THEN 5 ELSE 0 END"
-		" FROM screen_window WHERE days=" + std::to_string(days) +
+		" COUNT(CASE WHEN day<=" +
+		std::to_string(days) + " AND high>0 AND price_scale BETWEEN 0 AND 6 THEN 1 END),"
+							   " AVG(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN volume END),"
+							   " COUNT(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN 1 END)"
+							   " FROM ranked WHERE day<=" +
+		std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange"
+											  " UNION ALL SELECT symbol,exchange,high6,days,volume5/5.0,CASE WHEN volume5>0 THEN 5 ELSE 0 END"
+											  " FROM screen_window WHERE days=" +
+		std::to_string(days) +
 		" AND session=CAST(strftime('%Y%m%d'," + std::to_string(sessionStart / 1000) +
 		",'unixepoch','+8 hours') AS INTEGER) AND high6>0 AND exchange IN (1,2)";
 

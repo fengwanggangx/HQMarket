@@ -235,7 +235,7 @@ namespace net
 	{
 		std::pair<RecvFrameResult, std::vector<std::string>> ret = { RecvFrameResult::ConnectionNotFound, {} };
 
-		if ((nullptr == pEvent) || ((nullptr == data) && (nLength != 0)))
+		if ((nullptr == pEvent) || ((nullptr == data) && (0 != nLength)))
 		{
 			return ret;
 		}

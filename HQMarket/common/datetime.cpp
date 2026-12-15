@@ -11,12 +11,16 @@ namespace datetime
 	static std::optional<std::chrono::sys_days> ParseDate(const std::string& text)
 	{
 		if (text.size() != 8 || text.find_first_not_of("0123456789") != std::string::npos)
+		{
 			return {};
+		}
 		const int n = std::stoi(text);
-		auto date = std::chrono::year{n / 10000} / (n / 100 % 100) / (n % 100);
+		auto date = std::chrono::year{ n / 10000 } / (n / 100 % 100) / (n % 100);
 		if (n < 10000101 || !date.ok())
+		{
 			return {};
-		return std::chrono::sys_days{date};
+		}
+		return std::chrono::sys_days{ date };
 	}
 
 	bool TradingCalendar::Schedule::Parse(const std::string& value)
@@ -26,16 +30,20 @@ namespace datetime
 		while (std::getline(input, token, ';'))
 		{
 			if (token.empty())
+			{
 				continue;
+			}
 			auto split = token.find('-');
 			auto first = ParseDate(token.substr(0, split));
 			auto last = split == std::string::npos ? first : ParseDate(token.substr(split + 1));
-			if (!first || !last || *first > *last || *last - *first > std::chrono::days{366})
+			if (!first || !last || *first > *last || *last - *first > std::chrono::days{ 366 })
+			{
 				return false;
-			for (auto d = *first; d <= *last; d += std::chrono::days{1})
+			}
+			for (auto d = *first; d <= *last; d += std::chrono::days{ 1 })
 			{
 				holidays.insert(d);
-				years.insert(std::chrono::year_month_day{d}.year());
+				years.insert(std::chrono::year_month_day{ d }.year());
 			}
 		}
 		return !years.empty();
@@ -50,23 +58,38 @@ namespace datetime
 		while (std::getline(file, line))
 		{
 			if (line.starts_with("\xEF\xBB\xBF"))
+			{
 				line.erase(0, 3);
-			std::erase_if(line, [](char c) { return c == ' ' || c == '\t' || c == '\r'; });
+			}
+			std::erase_if(line, [](char c)
+			{
+				return c == ' ' || c == '\t' || c == '\r';
+			});
 			if (line.starts_with('['))
+			{
 				system = line == "[System]";
+			}
 			if (!system)
+			{
 				continue;
+			}
 			for (auto key : { "holiday_list=", "holiday_list_hk=" })
 			{
 				if (!line.starts_with(key))
+				{
 					continue;
+				}
 				auto& schedule = line.starts_with("holiday_list_hk=") ? parsed.hongKong : parsed.mainland;
 				if (!schedule.years.empty() || !schedule.Parse(line.substr(std::string_view(key).size())))
+				{
 					return false;
+				}
 			}
 		}
 		if (file.bad() || parsed.mainland.years.empty() || parsed.hongKong.years.empty())
+		{
 			return false;
+		}
 		*this = std::move(parsed);
 		return true;
 	}
@@ -74,28 +97,36 @@ namespace datetime
 	bool TradingCalendar::Covers(Date date, Market market) const
 	{
 		const auto& schedule = market == Market::HongKong ? hongKong : mainland;
-		return schedule.years.contains(std::chrono::year_month_day{date}.year());
+		return schedule.years.contains(std::chrono::year_month_day{ date }.year());
 	}
 
 	bool TradingCalendar::IsTradingDay(Date date, Market market) const
 	{
 		const auto& schedule = market == Market::HongKong ? hongKong : mainland;
-		return Covers(date, market) && std::chrono::weekday{date}.iso_encoding() <= 5 && !schedule.holidays.contains(date);
+		return Covers(date, market) && std::chrono::weekday{ date }.iso_encoding() <= 5 && !schedule.holidays.contains(date);
 	}
 
 	std::optional<TradingCalendar::Date> TradingCalendar::PreviousTradingDay(Date date, Market market) const
 	{
 		while (Covers(--date, market))
+		{
 			if (IsTradingDay(date, market))
+			{
 				return date;
+			}
+		}
 		return {};
 	}
 
 	std::optional<TradingCalendar::Date> TradingCalendar::NextTradingDay(Date date, Market market) const
 	{
 		while (Covers(++date, market))
+		{
 			if (IsTradingDay(date, market))
+			{
 				return date;
+			}
+		}
 		return {};
 	}
 

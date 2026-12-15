@@ -254,7 +254,9 @@ namespace provider
 				datetime::TradingCalendar holidays;
 				const bool loaded = holidays.Load(calendarPath.parent_path() / "system.ini");
 				if (!loaded || !holidays.Covers(date, datetime::Market::Mainland) || !holidays.Covers(date, datetime::Market::HongKong))
+				{
 					CLogger::Write(Level::Error, "market", "Missing or invalid trading calendar for ", dateNumber);
+				}
 				std::ifstream calendar(calendarPath);
 				if (!calendar.is_open())
 				{
@@ -273,9 +275,13 @@ namespace provider
 					}
 				}
 				if (!holidays.IsTradingDay(date, datetime::Market::Mainland))
+				{
 					mainlandSessions.clear();
+				}
 				if (!holidays.IsTradingDay(date, datetime::Market::HongKong))
+				{
 					hongKongSessions.clear();
+				}
 			}
 			bool scanHongKong = !hongKong.empty() && InMarketSession(now, hongKongSessions) && nextHongKong <= std::chrono::steady_clock::now();
 			bool scanMainland = scanOffset < scanSecurities.size() && InMarketSession(now, mainlandSessions);

@@ -8,7 +8,11 @@
 
 namespace datetime
 {
-	enum class Market { Mainland, HongKong };
+	enum class Market
+	{
+		Mainland,
+		HongKong
+	};
 
 	class TradingCalendar
 	{

@@ -119,7 +119,7 @@ private:
 			std::size_t sz = data.size();
 			for (std::size_t i = 0; i < sz; ++i)
 			{
-				if (ExecuteA(data.at(i)) == 0)
+				if (0 == ExecuteA(data.at(i)))
 				{
 					ret = 0;
 				}
