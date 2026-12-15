@@ -40,7 +40,15 @@ namespace provider
 	}
 	void CHQProviderManager::AddRoute(market::Exchange exchange, market::Channel channel, const char* key, const char* defaults)
 	{
-		std::string section = market::Exchange::hkex == exchange ? "HQRoute.HK" : "HQRoute.AShare";
+		std::string section = "HQRoute.AShare";
+		if (market::Exchange::bse == exchange)
+		{
+			section = "HQRoute.BSE";
+		}
+		else if (market::Exchange::hkex == exchange)
+		{
+			section = "HQRoute.HK";
+		}
 		std::string order = ini::CINIHandler::InstanceRef().GetValue(ini::Config::System, section, key, std::string(defaults));
 		std::vector<std::string> names;
 		utility::split(order, names, ',');
@@ -85,14 +93,19 @@ namespace provider
 				m_catalog = static_cast<CAkShareProvider*>(source.get());
 			}
 		}
-		for (market::Exchange exchange : { market::Exchange::sse, market::Exchange::szse, market::Exchange::bse, market::Exchange::hkex })
+		for (market::Exchange exchange : { market::Exchange::sse, market::Exchange::szse })
 		{
-			bool hk = market::Exchange::hkex == exchange;
-			AddRoute(exchange, market::Channel::quote, "quote", hk ? "akshare,tencent" : "mootdx,tencent");
+			AddRoute(exchange, market::Channel::quote, "quote", "mootdx,tencent");
 			AddRoute(exchange, market::Channel::intraday, "intraday", "mootdx");
-			AddRoute(exchange, market::Channel::bar_1m, "bar_1m", hk ? "akshare" : "akshare,sina,tencent");
-			AddRoute(exchange, market::Channel::bar_1d, "bar_1d", "akshare,tencent");
+			AddRoute(exchange, market::Channel::bar_1m, "bar_1m", "akshare,sina,tencent");
+			AddRoute(exchange, market::Channel::bar_1d, "bar_1d", "akshare,tencent,sina");
 		}
+		AddRoute(market::Exchange::bse, market::Channel::quote, "quote", "tencent,mootdx");
+		AddRoute(market::Exchange::bse, market::Channel::bar_1m, "bar_1m", "sina,akshare,tencent");
+		AddRoute(market::Exchange::bse, market::Channel::bar_1d, "bar_1d", "sina,akshare,tencent");
+		AddRoute(market::Exchange::hkex, market::Channel::quote, "quote", "akshare,tencent");
+		AddRoute(market::Exchange::hkex, market::Channel::bar_1m, "bar_1m", "akshare");
+		AddRoute(market::Exchange::hkex, market::Channel::bar_1d, "bar_1d", "akshare,tencent");
 		bool quotes = false;
 		bool history = false;
 		for (const auto& route : m_routes)
@@ -137,11 +150,15 @@ namespace provider
 		return true;
 	}
 
-	void CHQProviderManager::Finish(CRoute& route, bool success)
+	void CHQProviderManager::Finish(CRoute& route, market::HQResult result)
 	{
 		std::lock_guard<std::mutex> lock(m_route_mutex);
 		--route.m_pending;
-		if (success)
+		if (market::HQResult::NoData == result || market::HQResult::Unsupported == result)
+		{
+			return;
+		}
+		if (market::HQResult::Success == result)
 		{
 			route.m_failures = 0;
 			route.m_retry = {};
@@ -181,21 +198,26 @@ namespace provider
 			{
 				continue;
 			}
-			auto points = route.m_provider->QueryIntraday(security, begin, end, status);
-			Finish(route, status.m_healthy);
+			market::CProviderStatus attempt;
+			auto points = route.m_provider->QueryIntraday(security, begin, end, attempt);
+			Finish(route, attempt.m_result);
 			if (!points.empty())
 			{
+				status = std::move(attempt);
 				return points;
+			}
+			if (!attempt.m_healthy && market::HQResult::Unsupported != attempt.m_result)
+			{
+				status = std::move(attempt);
 			}
 		}
 		return {};
 	}
 
-	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status)
+	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status, std::int64_t tradedAt)
 	{
 		std::vector<market::CBar> bars;
-		market::CProviderStatus result{ false, "no available history route" };
-		bool empty = false;
+		market::CProviderStatus result{ market::HQResult::Unsupported, "no available history route" };
 		// Keep a session on one feed. The auction can be a separate row or
 		// included in the first minute, so mixing rows would double count it.
 		std::int64_t last = end;
@@ -207,11 +229,21 @@ namespace provider
 			}
 			market::CProviderStatus attempt;
 			auto page = route.m_provider->QueryBars(security, channel, begin, last, &attempt);
-			Finish(route, attempt.m_healthy);
+			if (page.empty() && attempt.m_healthy)
+			{
+				// Cumulative volume proves a trade only for a range covering the session from its start.
+				std::int64_t midnight = market::MarketDateIndex(tradedAt) * 86400000 - 8 * 3600000;
+				bool daily = market::Channel::bar_1d == channel;
+				// Daily bars use midnight UTC. Minute bars use exchange-local timestamps.
+				std::int64_t first = daily ? midnight + 8 * 3600000 : midnight + 570 * 60000;
+				bool expected = 0 < tradedAt && begin <= first && (daily ? first : tradedAt) <= last && midnight + 571 * 60000 <= tradedAt;
+				attempt = expected ? market::CProviderStatus{ market::HQResult::InvalidData, "empty history for traded session" }
+								   : market::CProviderStatus{ market::HQResult::NoData, "no bars in range" };
+			}
+			Finish(route, attempt.m_result);
 			if (page.empty())
 			{
-				empty |= attempt.m_healthy;
-				if (bars.empty())
+				if (bars.empty() && (market::HQResult::Unsupported == result.m_result || (!attempt.m_healthy && market::HQResult::Unsupported != attempt.m_result)))
 				{
 					result = std::move(attempt);
 				}
@@ -231,10 +263,6 @@ namespace provider
 				break;
 			}
 			last = firstDay * 86400000 - 8 * 3600000 - 1;
-		}
-		if (bars.empty() && empty)
-		{
-			result = { true, "no bars in range" };
 		}
 		if (nullptr != status)
 		{
@@ -524,7 +552,7 @@ namespace provider
 					depthHandler(std::move(depth));
 				}
 			}
-			Finish(route, !received.empty());
+			Finish(route, received.empty() ? market::HQResult::NetworkError : market::HQResult::Success);
 			std::erase_if(missing, [&received](const market::CSecurity& security)
 			{
 				return received.contains(security.m_code);

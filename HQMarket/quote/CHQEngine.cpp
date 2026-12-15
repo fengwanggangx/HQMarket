@@ -1168,7 +1168,9 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 	{
 		return bars;
 	}
-	std::vector<market::CBar> providerBars = m_providers.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus);
+	std::optional<market::CQuote> quote = QueryDisplayQuote(security);
+	std::int64_t tradedAt = quote && 0 < quote->m_volume ? quote->m_exchange_time : 0;
+	std::vector<market::CBar> providerBars = m_providers.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus, tradedAt);
 	if (!providerBars.empty())
 	{
 		if (channel == market::Channel::bar_1d &&

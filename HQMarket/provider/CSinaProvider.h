@@ -13,8 +13,8 @@ namespace provider
 
 		bool Supports(market::Exchange exchange, market::Channel channel) const override
 		{
-			bool hk = market::Exchange::hkex == exchange;
-			return !hk && market::Exchange::bse != exchange && market::Channel::bar_1m == channel;
+			bool mainland = market::Exchange::sse == exchange || market::Exchange::szse == exchange || market::Exchange::bse == exchange;
+			return mainland && (market::Channel::bar_1m == channel || market::Channel::bar_1d == channel);
 		}
 	};
 } // namespace provider

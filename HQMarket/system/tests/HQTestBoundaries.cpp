@@ -159,7 +159,7 @@ namespace provider
 		return {};
 	}
 
-	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status)
+	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status, std::int64_t)
 	{
 		++hqtest::State().m_historyCalls;
 		if ("600000" == security.m_code)

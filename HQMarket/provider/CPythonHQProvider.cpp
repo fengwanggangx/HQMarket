@@ -114,6 +114,24 @@ namespace provider
 		return true;
 	}
 
+	static market::CProviderStatus HistoryFailure(const char* source)
+	{
+		market::HQResult reason = market::HQResult::InvalidData;
+		if (0 != PyErr_ExceptionMatches(PyExc_NotImplementedError))
+		{
+			reason = market::HQResult::Unsupported;
+		}
+		else if (0 != PyErr_ExceptionMatches(PyExc_TimeoutError))
+		{
+			reason = market::HQResult::Timeout;
+		}
+		else if (0 != PyErr_ExceptionMatches(PyExc_OSError))
+		{
+			reason = market::HQResult::NetworkError;
+		}
+		return { reason, LogPythonFailure(source) };
+	}
+
 	std::vector<market::CBar> CPythonHQProvider::QueryBars(const market::CSecurity& security, market::Channel channel,
 		std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
 	{
@@ -123,7 +141,7 @@ namespace provider
 		{
 			if (nullptr != queryStatus)
 			{
-				*queryStatus = { false, "history provider unavailable for this request" };
+				*queryStatus = { market::HQResult::Unsupported, "history provider unavailable for this request" };
 			}
 			return bars;
 		}
@@ -135,7 +153,8 @@ namespace provider
 		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), bMinute ? "minute_bars" : "daily_bars", "sssss",
 			security.m_code.c_str(), begin.c_str(), end.c_str(), "", strExchange.c_str());
 		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
-		std::string failure;
+		market::CProviderStatus status;
+		bool validRow = false;
 		if (bOk)
 		{
 			for (Py_ssize_t i = 0; i < PyList_Size(result); ++i)
@@ -158,14 +177,20 @@ namespace provider
 				{
 					continue;
 				}
-				bar.m_volume = Fixed(row, "volume", 0);
+				bool hasVolume = false;
+				bar.m_volume = Fixed(row, "volume", 0, &hasVolume);
 				bar.m_turnover = Fixed(row, "turnover", 2, &bar.m_hasTurnover);
 				bar.m_source = Name();
-				if (bar.m_volume < 0 || bar.m_high_price < std::max(bar.m_open_price, bar.m_close_price) || bar.m_low_price > std::min(bar.m_open_price, bar.m_close_price))
+				if (!hasVolume || bar.m_volume < 0 || bar.m_high_price < std::max(bar.m_open_price, bar.m_close_price) || bar.m_low_price > std::min(bar.m_open_price, bar.m_close_price))
 				{
 					continue;
 				}
-				if (0 == bar.m_begin_time || bar.m_begin_time < nBeginTime || nEndTime < bar.m_begin_time)
+				if (0 >= bar.m_begin_time)
+				{
+					continue;
+				}
+				validRow = true;
+				if (bar.m_begin_time < nBeginTime || nEndTime < bar.m_begin_time)
 				{
 					continue;
 				}
@@ -177,13 +202,16 @@ namespace provider
 				bars.emplace_back(std::move(bar));
 			}
 		}
-		if (!bOk)
+		if (!bOk || (!validRow && 0 < PyList_Size(result)))
 		{
-			failure = LogPythonFailure(Name());
+			status = HistoryFailure(Name());
+		}
+		else
+		{
+			status = { bars.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };
 		}
 		Py_XDECREF(result);
 		PyGILState_Release(gil);
-		market::CProviderStatus status{ bOk, bOk ? "ready" : failure };
 		if (nullptr != queryStatus)
 		{
 			*queryStatus = status;
@@ -296,7 +324,7 @@ namespace provider
 			security.m_code.c_str(), DateTimeString(begin).c_str(), DateTimeString(end).c_str(), market::GetMarketString(security.m_market).c_str());
 		if (nullptr == rows || 0 == PyList_Check(rows))
 		{
-			status = { false, LogPythonFailure(Name()) };
+			status = HistoryFailure(Name());
 		}
 		else
 		{
@@ -315,7 +343,7 @@ namespace provider
 					points.push_back({ time, price, volume, Name() });
 				}
 			}
-			status = { true, Name() };
+			status = { points.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };
 		}
 		Py_XDECREF(rows);
 		PyGILState_Release(gil);

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
 
 EXEC = Path(__file__).resolve().parents[1] / "HQMarket/exec"
@@ -68,6 +69,33 @@ class ProviderTests(unittest.TestCase):
                           return_value={"data": {"sz000006": {"m1": rows}}}):
             bars = tencent_provider.TencentProvider().minute_bars("000006", self.start, self.end, "", "SZSE")
         self.assertEqual([(b["date"], b["volume"]) for b in bars], [(self.end, 109400)])
+
+    def test_sina_bse_daily_and_sparse_minutes(self):
+        source = sina_provider.SinaProvider()
+        for scale, method, start, end in (
+            ("1", source.minute_bars, self.start, self.end),
+            ("240", source.daily_bars, "20261215", "20261215"),
+        ):
+            day = self.end if scale == "1" else self.end[:10]
+            payload = [dict(day=stamp, open="17", close="16.87", high="17.02",
+                            low="16.78", volume="522128")
+                       for stamp in (day.replace("-15", "-14"), day)]
+            with patch.object(sina_provider, "urlopen", return_value=io.BytesIO(json.dumps(payload).encode())) as fetch:
+                bars = method("920344", start, end, "", "BSE")
+            query = parse_qs(urlparse(fetch.call_args.args[0].full_url).query)
+            self.assertEqual(query["symbol"], ["bj920344"])
+            self.assertEqual(query["scale"], [scale])
+            self.assertEqual([(b["date"], b["volume"], b["turnover"]) for b in bars],
+                             [(day, "522128", None)])
+
+    def test_sina_invalid_and_unsupported_requests(self):
+        source = sina_provider.SinaProvider()
+        with patch.object(sina_provider, "urlopen", return_value=io.BytesIO(b"null")):
+            with self.assertRaises(ValueError):
+                source.minute_bars("920344", self.start, self.end, "", "BSE")
+        for exchange, adjustment in (("HKEX", ""), ("BSE", "qfq")):
+            with self.assertRaises(NotImplementedError):
+                source.daily_bars("920344", "20261215", "20261215", adjustment, exchange)
 
     def test_sina_preserves_odd_lots(self):
         payload = [dict(day=self.end, open="5.06", close="5.06", high="5.06", low="5.06",

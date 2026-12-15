@@ -3,13 +3,37 @@
 #include "MarketTypes.h"
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 namespace market
 {
+	enum class HQResult
+	{
+		Success,
+		NoData,
+		Unsupported,
+		Timeout,
+		NetworkError,
+		InvalidData
+	};
+
 	struct CProviderStatus
 	{
+		CProviderStatus() = default;
+
+		CProviderStatus(HQResult result, std::string detail)
+			: m_healthy(HQResult::Success == result || HQResult::NoData == result), m_detail(std::move(detail)), m_result(result)
+		{
+		}
+
+		CProviderStatus(bool healthy, std::string detail)
+			: CProviderStatus(healthy ? HQResult::Success : HQResult::NetworkError, std::move(detail))
+		{
+		}
+
 		bool m_healthy{ false };
 		std::string m_detail;
+		HQResult m_result{ HQResult::Unsupported };
 	};
 	struct CQuoteSnapshot
 	{
