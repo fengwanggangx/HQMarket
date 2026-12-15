@@ -33,13 +33,20 @@ namespace market
 	// 行情数据通道或数据周期。
 	enum class Channel
 	{
-		unknown = 0,  // 未知数据类型。
-		quote,		  // 最新行情快照。
-		depth,		  // 买卖盘口深度。
-		trade,		  // 逐笔成交。
-		bar_1m,		  // 一分钟K线。
-		bar_1d,		  // 日K线。
-		market_status // 市场开盘、休市或收盘等状态。
+		unknown = 0,   // 未知数据类型。
+		quote,		   // 最新行情快照。
+		depth,		   // 买卖盘口深度。
+		trade,		   // 逐笔成交。
+		bar_1m,		   // 一分钟K线。
+		bar_1d,		   // 日K线。
+		market_status, // 市场开盘、休市或收盘等状态。
+		intraday,
+		bar_5m,
+		bar_15m,
+		bar_30m,
+		bar_60m,
+		bar_1w,
+		bar_1mon
 	};
 
 	struct CSecurity
@@ -121,7 +128,7 @@ namespace market
 	struct CPriceLevel
 	{
 		std::int64_t m_price{ 0 };	// 档位价格，实际值为m_price / 10^m_price_scale。
-		std::int64_t m_volume{ 0 }; // 档位委托数量，具体单位由数据源约定。
+		std::int64_t m_volume{ 0 }; // 档位委托数量，A 股单位为股。
 		int m_price_scale{ 4 };		// 价格的小数位数。
 	};
 
@@ -136,8 +143,8 @@ namespace market
 		std::int64_t m_high_price{ 0 };	   // 当日最高价。
 		std::int64_t m_low_price{ 0 };	   // 当日最低价。
 		std::int64_t m_pre_close{ 0 };	   // 前一交易日收盘价。
-		std::int64_t m_volume{ 0 };		   // 累计成交量，具体单位由数据源约定。
-		std::int64_t m_turnover{ 0 };	   // 累计成交额，具体单位由数据源约定。
+		std::int64_t m_volume{ 0 };		   // 累计成交量，A 股单位为股。
+		std::int64_t m_turnover{ 0 };	   // 累计成交额，单位为分。
 		int m_price_scale{ 4 };			   // 所有价格字段的小数位数。
 		std::string m_source;			   // 行情数据来源。
 		bool m_stale{ false };			   // 行情是否已过期。
@@ -155,6 +162,14 @@ namespace market
 		bool m_stale{ false };			   // 盘口数据是否已过期。
 	};
 
+	struct CIntradayPoint
+	{
+		std::int64_t m_time{ 0 };
+		std::int64_t m_price{ 0 };
+		std::int64_t m_volume{ 0 };
+		std::string m_source;
+	};
+
 	// 一个时间周期内的K线数据。
 	struct CBar
 	{
@@ -169,8 +184,8 @@ namespace market
 		std::int64_t m_high_price{ 0 };		   // 最高价。
 		std::int64_t m_low_price{ 0 };		   // 最低价。
 		std::int64_t m_close_price{ 0 };	   // 收盘价。
-		std::int64_t m_volume{ 0 };			   // 周期内成交量，具体单位由数据源约定。
-		std::int64_t m_turnover{ 0 };		   // 周期内成交额，具体单位由数据源约定。
+		std::int64_t m_volume{ 0 };			   // 周期内成交量，A 股单位为股。
+		std::int64_t m_turnover{ 0 };		   // 周期内成交额，单位为分。
 		int m_price_scale{ 4 };				   // 所有价格字段的小数位数。
 		bool m_hasTurnover{ true };
 		std::string m_adjustment{ "none" }; // 复权方式，none表示不复权。

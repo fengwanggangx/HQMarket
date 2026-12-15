@@ -1,6 +1,6 @@
 #include "../log/CLogger.h"
 #include "CAkShareProvider.h"
-#include <Python.h>
+#include "PythonValues.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,143 +11,9 @@
 #include <sstream>
 namespace provider
 {
-	static std::string LogPythonFailure(const char* source)
-	{
-		if (nullptr == PyErr_Occurred())
-		{
-			std::string failure = std::string("akshare ") + source + " failed: empty or invalid result";
-			CLogger::Write(Level::Error, "provider", failure);
-			return failure;
-		}
-		PyObject* errorType = nullptr;
-		PyObject* errorValue = nullptr;
-		PyObject* errorTraceback = nullptr;
-		PyErr_Fetch(&errorType, &errorValue, &errorTraceback);
-		PyErr_NormalizeException(&errorType, &errorValue, &errorTraceback);
-		PyObject* errorText = nullptr != errorValue ? PyObject_Str(errorValue) : nullptr;
-		const char* name = nullptr != errorType ? PyExceptionClass_Name(errorType) : nullptr;
-		const char* message = nullptr != errorText ? PyUnicode_AsUTF8(errorText) : nullptr;
-		std::string failure = std::string("akshare ") + source + " failed: " + (nullptr != name ? name : "invalid result");
-		if (nullptr != message)
-		{
-			failure += ": ";
-			failure += message;
-		}
-		CLogger::Write(Level::Error, "provider", failure);
-		Py_XDECREF(errorText);
-		Py_XDECREF(errorTraceback);
-		Py_XDECREF(errorValue);
-		Py_XDECREF(errorType);
-		PyErr_Clear();
-		return failure;
-	}
-
-	constexpr std::int64_t ChinaTimeOffsetMilliseconds = 8LL * 60LL * 60LL * 1000LL;
-
-	static std::string DateString(std::int64_t nMilliseconds)
-	{
-		if (0 >= nMilliseconds)
-		{
-			return "19900101";
-		}
-		std::int64_t now =
-			std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-				.count();
-		if (now < nMilliseconds)
-		{
-			nMilliseconds = now;
-		}
-		std::time_t value = static_cast<std::time_t>(nMilliseconds / 1000);
-		std::tm date{};
-#ifdef _WIN32
-		gmtime_s(&date, &value);
-#else
-		gmtime_r(&value, &date);
-#endif
-		std::ostringstream out;
-		out << std::put_time(&date, "%Y%m%d");
-		return out.str();
-	}
-	static std::string DateTimeString(std::int64_t nMilliseconds)
-	{
-		if (0 >= nMilliseconds)
-		{
-			return "1990-01-01 00:00:00";
-		}
-		std::time_t value = static_cast<std::time_t>(nMilliseconds / 1000 + ChinaTimeOffsetMilliseconds / 1000);
-		std::tm date{};
-#ifdef _WIN32
-		gmtime_s(&date, &value);
-#else
-		gmtime_r(&value, &date);
-#endif
-		std::ostringstream out;
-		out << std::put_time(&date, "%Y-%m-%d %H:%M:%S");
-		return out.str();
-	}
-	static std::int64_t DateMilliseconds(const char* value)
-	{
-		std::tm date{};
-		std::string strValue = nullptr != value ? value : "";
-		bool bHasTime = std::string::npos != strValue.find(' ');
-		std::istringstream input(strValue);
-		input >> std::get_time(&date, bHasTime ? "%Y-%m-%d %H:%M:%S" : "%Y-%m-%d");
-		if (input.fail())
-		{
-			return 0;
-		}
-#ifdef _WIN32
-		std::int64_t nResult = static_cast<std::int64_t>(_mkgmtime(&date)) * 1000;
-#else
-		std::int64_t nResult = static_cast<std::int64_t>(timegm(&date)) * 1000;
-#endif
-		return bHasTime ? nResult - ChinaTimeOffsetMilliseconds : nResult;
-	}
-	static std::int64_t Fixed(PyObject* row, const char* name, int scale, bool* available = nullptr)
-	{
-		if (nullptr != available)
-		{
-			*available = false;
-		}
-		PyObject* value = PyDict_GetItemString(row, name);
-		if (nullptr == value)
-		{
-			return 0;
-		}
-		PyObject* number = PyNumber_Float(value);
-		if (nullptr == number)
-		{
-			PyErr_Clear();
-			return 0;
-		}
-		double fValue = PyFloat_AsDouble(number);
-		Py_DECREF(number);
-		double scaled = fValue * std::pow(10.0, scale);
-		double upperBound = static_cast<double>((std::numeric_limits<std::int64_t>::max)());
-		if (!std::isfinite(scaled) || scaled < -upperBound || upperBound <= scaled)
-		{
-			return 0;
-		}
-		if (nullptr != available)
-		{
-			*available = true;
-		}
-		return static_cast<std::int64_t>(std::llround(scaled));
-	}
 	static int Integer(PyObject* row, const char* name)
 	{
 		return static_cast<int>(Fixed(row, name, 0));
-	}
-	static std::string String(PyObject* row, const char* name)
-	{
-		PyObject* value = PyDict_GetItemString(row, name);
-		const char* pValue = nullptr != value ? PyUnicode_AsUTF8(value) : nullptr;
-		if (nullptr == pValue)
-		{
-			PyErr_Clear();
-			return {};
-		}
-		return pValue;
 	}
 	static std::vector<std::string> StringList(PyObject* row, const char* name)
 	{
@@ -195,42 +61,6 @@ namespace provider
 	{
 		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 	}
-	CAkShareProvider::~CAkShareProvider()
-	{
-		Stop();
-	}
-	const char* CAkShareProvider::Name() const
-	{
-		return "akshare";
-	}
-	bool CAkShareProvider::Initialize()
-	{
-		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* module = PyImport_ImportModule("providers.akshare_provider");
-		PyObject* type = nullptr != module ? PyObject_GetAttrString(module, "AkShareProvider") : nullptr;
-		PyObject* instance = nullptr != type ? PyObject_CallNoArgs(type) : nullptr;
-		bool bOk = nullptr != instance;
-		std::string failure;
-		if (!bOk)
-		{
-			failure = LogPythonFailure("provider initialization");
-		}
-		Py_XDECREF(type);
-		Py_XDECREF(module);
-		if (bOk)
-		{
-			m_provider = instance;
-		}
-		PyGILState_Release(gil);
-		if (!bOk)
-		{
-			SetStatus({ false, failure });
-			return false;
-		}
-		SetStatus({ true, "ready" });
-		return true;
-	}
-
 	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CSecurityInfo>& securityInfos)
 	{
 		if (nullptr == m_provider)
@@ -376,108 +206,6 @@ namespace provider
 		SetStatus({ true, "ready" });
 		return true;
 	}
-	bool CAkShareProvider::Subscribe(const std::vector<market::CChannelInfo>&)
-	{
-		return false;
-	}
-	bool CAkShareProvider::Unsubscribe(const std::vector<market::CChannelInfo>&)
-	{
-		return false;
-	}
-	std::vector<market::CBar> CAkShareProvider::QueryBars(const market::CSecurity& security, market::Channel channel,
-		std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
-	{
-		std::vector<market::CBar> bars;
-		std::unique_lock<std::mutex> lck(m_state_mutex);
-		if (((market::Channel::bar_1d != channel) && (market::Channel::bar_1m != channel)) || (nullptr == m_provider))
-		{
-			if (nullptr != queryStatus)
-			{
-				*queryStatus = { false, "history provider unavailable for this request" };
-			}
-			return bars;
-		}
-		bool bMinute = market::Channel::bar_1m == channel;
-		std::string begin = bMinute ? DateTimeString(nBeginTime) : DateString(nBeginTime);
-		std::string end = bMinute ? DateTimeString(nEndTime) : DateString(nEndTime);
-		PyGILState_STATE gil = PyGILState_Ensure();
-		std::string strExchange = market::GetMarketString(security.m_market);
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), bMinute ? "minute_bars" : "daily_bars", "sssss",
-			security.m_code.c_str(), begin.c_str(), end.c_str(), "", strExchange.c_str());
-		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
-		std::string failure;
-		if (bOk)
-		{
-			for (Py_ssize_t i = 0; i < PyList_Size(result); ++i)
-			{
-				PyObject* row = PyList_GetItem(result, i);
-				if (0 == PyDict_Check(row))
-				{
-					continue;
-				}
-				market::CBar bar;
-				bar.m_security = security;
-				bar.m_channel = channel;
-				PyObject* date = PyDict_GetItemString(row, "date");
-				bar.m_begin_time = DateMilliseconds(nullptr != date ? PyUnicode_AsUTF8(date) : nullptr);
-				bar.m_open_price = Fixed(row, "open", 4);
-				bar.m_high_price = Fixed(row, "high", 4);
-				bar.m_low_price = Fixed(row, "low", 4);
-				bar.m_close_price = Fixed(row, "close", 4);
-				if (0 >= bar.m_open_price || 0 >= bar.m_high_price ||
-					0 >= bar.m_low_price || 0 >= bar.m_close_price)
-				{
-					continue;
-				}
-				bar.m_volume = Fixed(row, "volume", 0);
-				bar.m_turnover = Fixed(row, "turnover", 2, &bar.m_hasTurnover);
-				bar.m_source = String(row, "source");
-				if (bar.m_source.empty())
-				{
-					bar.m_source = "akshare";
-				}
-				if (0 == bar.m_begin_time || bar.m_begin_time < nBeginTime || nEndTime < bar.m_begin_time)
-				{
-					continue;
-				}
-				PyObject* completed = PyDict_GetItemString(row, "completed");
-				bar.m_completed = (nullptr != completed) && PyBool_Check(completed) && (1 == PyObject_IsTrue(completed));
-				bar.m_end_time = Fixed(row, "end_time_ms", 0);
-				bar.m_basis_version = String(row, "basis_version");
-				bar.m_data_version = static_cast<std::uint64_t>(std::max<std::int64_t>(0, Fixed(row, "data_version", 0)));
-				bars.emplace_back(std::move(bar));
-			}
-		}
-		if (!bOk)
-		{
-			failure = LogPythonFailure(bMinute ? "Eastmoney minute history" : "Eastmoney stock_zh_a_hist / Tencent daily history");
-		}
-		Py_XDECREF(result);
-		PyGILState_Release(gil);
-		market::CProviderStatus status{ bOk, bOk ? "ready" : failure };
-		if (nullptr != queryStatus)
-		{
-			*queryStatus = status;
-		}
-		SetStatus(std::move(status));
-		return bars;
-	}
-	void CAkShareProvider::SetStatus(market::CProviderStatus status)
-	{
-		std::lock_guard<std::mutex> lck(m_status_mutex);
-		m_status = std::move(status);
-	}
-	market::CProviderStatus CAkShareProvider::GetStatus() const
-	{
-		std::lock_guard<std::mutex> lck(m_status_mutex);
-		return m_status;
-	}
-	void CAkShareProvider::SetQuoteHandler(_TyQuoteHandler)
-	{
-	}
-	void CAkShareProvider::SetDepthHandler(_TyDepthHandler)
-	{
-	}
 	std::vector<market::CSecurityInfo> CAkShareProvider::QuerySecurityInfos() const
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
@@ -617,18 +345,5 @@ namespace provider
 		}
 		SetStatus({ bOk, bOk ? "ready" : failure });
 		return bOk ? value : market::CSectorConstituents{};
-	}
-	void CAkShareProvider::Stop()
-	{
-		std::lock_guard<std::mutex> lck(m_state_mutex);
-		if ((nullptr == m_provider) || (0 == Py_IsInitialized()))
-		{
-			return;
-		}
-		PyGILState_STATE gil = PyGILState_Ensure();
-		Py_DECREF(static_cast<PyObject*>(m_provider));
-		m_provider = nullptr;
-		PyGILState_Release(gil);
-		SetStatus({ false, "stopped" });
 	}
 } // namespace provider

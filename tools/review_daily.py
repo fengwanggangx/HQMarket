@@ -22,7 +22,7 @@ def refresh(root, now):
     stamp = (day - dt.date(1970, 1, 1)).days * DAY
     begin = max(stamp - 30 * DAY, (day.replace(month=1, day=1) - dt.date(1970, 1, 1)).days * DAY)
     db = sqlite3.connect((root / "data/hqmarket.db").as_uri() + "?mode=ro", uri=True)
-    instruments = db.execute("""SELECT DISTINCT symbol,exchange FROM bar
+    instruments = db.execute("""SELECT DISTINCT symbol,exchange FROM hq_bar
         WHERE channel=5 AND adjustment='none' AND exchange IN (1,2)
         AND begin_time BETWEEN ? AND ? ORDER BY exchange,symbol""", (begin, stamp)).fetchall()
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -42,7 +42,7 @@ def refresh(root, now):
                 time.sleep(0.5)
                 if rows and rows[-1]["begin_time_ms"] == stamp and rows[-1]["completed"]:
                     break
-            saved = db.execute("""SELECT completed,end_time,data_version,basis_version FROM bar
+            saved = db.execute("""SELECT completed,end_time,data_version,basis_version FROM hq_bar
                 WHERE channel=5 AND adjustment='none' AND symbol=? AND exchange=? AND begin_time=?""",
                                (symbol, exchange, stamp)).fetchone()
             if saved != (1, stamp + 25200000, "1", "cn-none-calendar-v1"):

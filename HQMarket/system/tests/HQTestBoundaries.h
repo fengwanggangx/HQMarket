@@ -1,7 +1,7 @@
 #pragma once
 #include "../../request/request.h"
 #include "../../network/CHttpServer.h"
-#include "../../quote/IMarketProvider.h"
+#include "../../quote/IHQProvider.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -16,8 +16,8 @@ namespace hqtest
 		std::unordered_set<std::string> m_subscriptions;
 		std::unordered_map<std::string, std::string> m_query;
 		std::unique_ptr<net::CHttpResponseData> m_http_response;
-		market::IMarketProvider::_TyQuoteHandler m_quote_handler;
-		market::IMarketProvider::_TyDepthHandler m_depth_handler;
+		market::IHQProvider::_TyQuoteHandler m_quote_handler;
+		market::IHQProvider::_TyDepthHandler m_depth_handler;
 		net::_TyConnectionId m_failed_connection{ -1 };
 		std::size_t m_historyCalls{ 0 };
 		std::size_t m_subscribe_calls{ 0 };

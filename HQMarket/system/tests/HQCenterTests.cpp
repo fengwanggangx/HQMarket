@@ -6,6 +6,7 @@
 #include "../../python/CPythonRuntime.h"
 #include "../../database/CDBEngine.h"
 #include "HQTestBoundaries.h"
+#include "../../quote/BarAggregation.h"
 #include <cstdlib>
 #include <fstream>
 #include "../../common/datetime.h"
@@ -150,7 +151,7 @@ class CHQRoutingTests
 		engine.Stop();
 		Check(recorder.Open(root / "data" / "test.sqlite"), "reopen overview fixture");
 		db::_TyDBPtr sqlite = CDBEngine::InstancePtr()->GetDBPtr(db::em_database::sqlite);
-		Check(0 == sqlite->ExecUpdate("DELETE FROM sync_state WHERE dataset = 'market_overview_cn_v1_complete' OR dataset = 'market_snapshot_cn_v2_complete'"), "remove complete rounds from fixture");
+		Check(0 == sqlite->ExecUpdate("DELETE FROM sync_state WHERE dataset = 'market_overview_cn_v2_complete' OR dataset = 'market_snapshot_cn_v3_complete'"), "remove complete rounds from fixture");
 		recorder.Close();
 		CHQEngine partialEngine;
 		Check(partialEngine.Initialize(root, root / "data" / "test.sqlite", true), "restore partial-only overview");
@@ -163,6 +164,19 @@ class CHQRoutingTests
 public:
 	static void Run()
 	{
+		std::vector<market::CBar> samples;
+		for (int minute : { 571, 575, 576, 690, 781, 840, 841 })
+		{
+			market::CBar& sample = samples.emplace_back();
+			sample.m_begin_time = (minute - 480) * 60000LL;
+			sample.m_volume = 100;
+			sample.m_open_price = sample.m_low_price = minute;
+			sample.m_close_price = sample.m_high_price = minute + 1;
+		}
+		auto grouped = market::AggregateBars(samples, market::Channel::bar_5m);
+		Check(6 == grouped.size() && 571 == grouped.front().m_open_price && 576 == grouped.front().m_close_price && 200 == grouped.front().m_volume, "five-minute end stamps and volume");
+		grouped = market::AggregateBars(samples, market::Channel::bar_60m);
+		Check(4 == grouped.size() && 200 == grouped[2].m_volume, "hourly windows restart after lunch");
 		CheckMarketOverview();
 		hqtest::CBoundaryState& state = hqtest::State();
 		CPythonRuntime runtime;
@@ -190,12 +204,11 @@ public:
 			Check(!calendar.Load(ini), "reject invalid dates");
 		}
 		db::CConnectParam params("", 0, "", "", (root / "data" / "hqmarket.db").string(), "");
-		Check(0 == CDBEngine::InstancePtr()->Initialize(db::em_database::sqlite, params), "open legacy SQLite fixture");
+		Check(0 == CDBEngine::InstancePtr()->Initialize(db::em_database::sqlite, params), "open SQLite fixture");
 		{
 			db::_TyDBPtr sqlite = CDBEngine::InstancePtr()->GetDBPtr(db::em_database::sqlite);
-			Check(0 == sqlite->ExecUpdate("CREATE TABLE bar(symbol TEXT, exchange INTEGER, channel INTEGER, begin_time INTEGER, open INTEGER, high INTEGER, low INTEGER, close INTEGER, volume INTEGER, turnover INTEGER, price_scale INTEGER, adjustment TEXT, source TEXT, PRIMARY KEY(symbol,exchange,channel,begin_time,adjustment))"), "create legacy bars table");
 			CHQRecorder recorder;
-			Check(recorder.Open(root / "data" / "hqmarket.db"), "migrate legacy bars table");
+			Check(recorder.Open(root / "data" / "hqmarket.db"), "create bars table");
 			market::CBar bar;
 			bar.m_security = { "600519", market::Exchange::sse };
 			bar.m_channel = market::Channel::bar_1m;
@@ -233,7 +246,7 @@ public:
 			snapshot.m_security_infos.push_back(info);
 			Check(recorder.SaveMarketSnapshot(snapshot, true), "persist Hong Kong snapshot independently");
 			recorder.Close();
-			Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen migrated bars table");
+			Check(recorder.Open(root / "data" / "hqmarket.db"), "reopen bars table");
 			std::optional<CHQRecorder::CMarketSnapshot> restored = recorder.LoadMarketSnapshot();
 			std::optional<CHQRecorder::CMarketSnapshot> complete = recorder.LoadMarketSnapshot(false, true);
 			Check(restored && restored->m_security_infos.size() == 1 && restored->m_security_infos.front().m_name == stock.m_name,
@@ -305,7 +318,7 @@ public:
 			Check(stats.contains("600519.SSE") && 1300000 == stats.at("600519.SSE").m_high,
 				"breakout uses most recent completed days and excludes current session");
 			Check(300.0 == stats.at("600519.SSE").m_average_volume, "volume baseline uses five prior sessions");
-			Check(0 == sqlite->ExecUpdate("INSERT INTO screen_window VALUES(19700411,3,'000001',2,12345678,2501)"),
+			Check(0 == sqlite->ExecUpdate("INSERT INTO hq_screen_window VALUES(19700411,3,'000001',2,12345678,2501)"),
 				"publish daily screening fixture");
 			auto screen = recorder.QueryScreenHistory(3, sessionStart);
 			Check(screen.contains("000001.SZSE") && screen.at("000001.SZSE").m_high == 12345678 &&
@@ -524,6 +537,10 @@ public:
 				  "1700000000000" == response->m_headers.at("X-HQMarket-First-Bar-Time-Ms") &&
 				  "1700000000000" == response->m_headers.at("X-HQMarket-Last-Bar-Time-Ms"),
 			"HTTP minute bars expose returned bounds");
+		state.m_query["channel"] = "intraday";
+		response = Http(std::bind_front(&CHQCenter::OnBarsRequest, &center));
+		Check(200 == response->m_status && std::string::npos != response->m_body.find("\"price\":123450") && std::string::npos == response->m_body.find("\"open\""), "intraday points do not expose OHLC");
+		state.m_query["channel"] = "bar_1m";
 		state.m_query["end_time_ms"] = "1700000000001";
 		state.m_query["begin_time_ms"] = "1700000000001";
 		response = Http(std::bind_front(&CHQCenter::OnBarsRequest, &center));

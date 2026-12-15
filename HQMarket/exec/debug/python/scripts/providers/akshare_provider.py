@@ -1,6 +1,9 @@
 """Thin AKShare adapter for instruments and historical bars."""
 from __future__ import annotations
 
+import math
+import time
+from datetime import timezone
 import csv
 import re
 import json
@@ -22,66 +25,6 @@ _SECURITY_PREFIX_PATTERN = re.compile(
     r"^(?:S[＊*]ST|SST|[＊*]ST|ST|N|C|U|W|V)+",
     re.IGNORECASE,
 )
-
-
-def _tencent_code(symbol: str, exchange: str = "") -> str:
-    if exchange == "HKEX":
-        return "hk" + symbol
-    if exchange == "SSE":
-        return "sh" + symbol
-    if exchange == "SZSE":
-        return "sz" + symbol
-    if symbol.startswith("6"):
-        return "sh" + symbol
-    if symbol.startswith(("0", "3")):
-        return "sz" + symbol
-    return "bj" + symbol
-
-
-def _tencent_json(path: str, parameters: dict[str, str]) -> dict:
-    request = Request(
-        "https://web.ifzq.gtimg.cn" + path + "?" + urlencode(parameters, safe=","),
-        headers={"Referer": "https://gu.qq.com/", "User-Agent": "Mozilla/5.0"},
-    )
-    for attempt in range(2):
-        try:
-            with urlopen(request, timeout=10) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except Exception:
-            if attempt > 0:
-                raise
-            sleep(0.25)
-    raise RuntimeError("Tencent history request failed")
-
-
-def _tencent_daily_bars(symbol: str, start: str, end: str, exchange: str = "") -> list[dict]:
-    code = _tencent_code(symbol, exchange)
-    first = datetime.strptime(start, "%Y%m%d").date()
-    last = datetime.strptime(end, "%Y%m%d").date()
-    bars = {}
-    while first <= last:
-        page_end = first + timedelta(days=min(639, (last - first).days))
-        response = _tencent_json(
-            "/appstock/app/fqkline/get",
-            {"param": f"{code},day,{first},{page_end},640,"},
-        )
-        if not isinstance(response, dict) or response.get("code") not in (0, "0"):
-            raise RuntimeError(f"Tencent daily history failed for {code} on {first}")
-        data = response.get("data")
-        series = data.get(code) if isinstance(data, dict) else None
-        rows = series.get("day") if isinstance(series, dict) else None
-        if not isinstance(rows, list):
-            raise RuntimeError(f"Invalid Tencent daily history page for {code} on {first}")
-        for row in rows:
-            if len(row) >= 6 and first.isoformat() <= row[0] <= page_end.isoformat():
-                bars[row[0]] = {
-                    "source": "tencent", "date": row[0], "open": row[1], "close": row[2],
-                    "high": row[3], "low": row[4], "volume": row[5],
-                }
-        if page_end == last:
-            break
-        first = page_end + timedelta(days=1)
-    return [bars[date] for date in sorted(bars)]
 
 
 def _normalize_pinyin(values: list[str]) -> str:
@@ -162,6 +105,55 @@ def _sse_fund_directory(fund_type: str) -> list[dict]:
 
 
 class AkShareProvider:
+    def __init__(self):
+        self._hk_quotes_cache = {}
+        self._hk_quotes_time = 0.0
+        self._hk_refresh_failed = False
+
+    def quotes(self, instruments: list[dict]) -> list[dict]:
+        now = time.monotonic()
+        if not self._hk_quotes_time or now - self._hk_quotes_time >= 120:
+            self._hk_quotes_time = now
+            try:
+                import akshare as ak
+                frame = ak.stock_hk_spot()
+                def number(value: object) -> float:
+                    try:
+                        result = float(value)
+                        return result if math.isfinite(result) else 0.0
+                    except (TypeError, ValueError):
+                        return 0.0
+                def exchange_time_ms(value: object) -> int:
+                    try:
+                        timestamp = datetime.strptime(str(value), "%Y/%m/%d %H:%M:%S")
+                        return int(timestamp.replace(tzinfo=timezone(timedelta(hours=8))).timestamp() * 1000)
+                    except ValueError:
+                        return 0
+
+                snapshot_time_ms = time.time_ns() // 1_000_000
+                snapshot = {
+                    str(row["代码"]).zfill(5): {
+                        "symbol": str(row["代码"]).zfill(5), "exchange": "HKEX", "source": "akshare:sina",
+                        "snapshot_time_ms": snapshot_time_ms,
+                        "exchange_time_ms": exchange_time_ms(row.get("日期时间")),
+                        "price": number(row["最新价"]), "last_close": number(row["昨收"]),
+                        "open": number(row["今开"]), "high": number(row["最高"]), "low": number(row["最低"]),
+                        "vol": int(number(row["成交量"])), "amount": number(row["成交额"]),
+                        "bid1": number(row["买一"]), "ask1": number(row["卖一"]),
+                    }
+                    for row in frame.to_dict(orient="records")
+                }
+                self._hk_refresh_failed = not snapshot
+                if snapshot:
+                    self._hk_quotes_cache = snapshot
+            except Exception as error:
+                self._hk_refresh_failed = True
+                print(f"akshare stock_hk_spot quote refresh failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return [
+            dict(self._hk_quotes_cache[item["symbol"]], stale=self._hk_refresh_failed)
+            for item in instruments if item["symbol"] in self._hk_quotes_cache
+        ]
+
     def security_aliases(self, names):
         aliases = [make_pinyin_aliases(name) for name in names]
         return [{"pinyin_full_aliases": full, "pinyin_short_aliases": short}
@@ -303,8 +295,9 @@ class AkShareProvider:
                     return frame.to_dict(orient="records")
             except Exception as error:
                 source = "stock_hk_daily" if exchange == "HKEX" else "stock_zh_index_daily"
-                print(f"akshare {source} failed: {type(error).__name__}: {error}; using Tencent daily history", file=sys.stderr)
-            return [] if adjustment else _tencent_daily_bars(symbol, start, end, exchange)
+                print(f"akshare {source} failed: {type(error).__name__}: {error}", file=sys.stderr)
+                raise
+            return []
         try:
             import akshare as ak
             frame = ak.stock_zh_a_hist(symbol=symbol, period="daily", start_date=start, end_date=end, adjust=adjustment)
@@ -314,10 +307,12 @@ class AkShareProvider:
                     "成交量": "volume", "成交额": "turnover",
                 })
                 frame["date"] = frame["date"].astype(str)
+                frame["volume"] = frame["volume"] * 100
                 return frame.to_dict(orient="records")
         except Exception as error:
-            print(f"akshare stock_zh_a_hist failed: {type(error).__name__}: {error}; using Tencent daily history", file=sys.stderr)
-        return [] if adjustment else _tencent_daily_bars(symbol, start, end, exchange)
+            print(f"akshare stock_zh_a_hist failed: {type(error).__name__}: {error}", file=sys.stderr)
+            raise
+        return []
 
     def minute_bars(self, symbol: str, start: str, end: str, adjustment: str = "", exchange: str = "") -> list[dict]:
         is_index = (exchange == "SSE" and symbol.startswith("000")) or (exchange == "SZSE" and symbol.startswith("399"))
@@ -349,6 +344,7 @@ class AkShareProvider:
                     "成交量": "volume", "成交额": "turnover",
                 })
                 frame["date"] = frame["date"].astype(str)
+                frame["volume"] = frame["volume"] * 100
                 return frame.to_dict(orient="records")
         except Exception as error:
             print(f"akshare stock_zh_a_hist_min_em failed: {type(error).__name__}: {error}", file=sys.stderr)

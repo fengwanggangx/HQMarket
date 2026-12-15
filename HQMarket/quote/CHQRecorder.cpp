@@ -72,35 +72,10 @@ bool CHQRecorder::Open(const std::filesystem::path& path)
 
 	m_open = Exec("PRAGMA journal_mode=WAL;") &&
 			 Exec("PRAGMA synchronous=NORMAL;") &&
-			 Exec("CREATE TABLE IF NOT EXISTS bar(symbol TEXT NOT NULL, exchange INTEGER NOT NULL, channel INTEGER NOT NULL, begin_time INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, turnover INTEGER NOT NULL, price_scale INTEGER NOT NULL, adjustment TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(symbol, exchange, channel, begin_time, adjustment));") &&
-			 Exec("CREATE TABLE IF NOT EXISTS screen_window(session INTEGER NOT NULL, days INTEGER NOT NULL, symbol TEXT NOT NULL, exchange INTEGER NOT NULL, high6 INTEGER NOT NULL, volume5 INTEGER NOT NULL, PRIMARY KEY(session,days,symbol,exchange)) WITHOUT ROWID;") &&
+			 Exec("CREATE TABLE IF NOT EXISTS hq_bar(symbol TEXT NOT NULL, exchange INTEGER NOT NULL, channel INTEGER NOT NULL, begin_time INTEGER NOT NULL, open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL, volume INTEGER NOT NULL, turnover INTEGER NOT NULL, has_turnover INTEGER NOT NULL, price_scale INTEGER NOT NULL, adjustment TEXT NOT NULL, source TEXT NOT NULL, end_time INTEGER NOT NULL, completed INTEGER NOT NULL, data_version TEXT NOT NULL, basis_version TEXT NOT NULL, PRIMARY KEY(symbol, exchange, channel, begin_time, adjustment));") &&
+			 Exec("CREATE TABLE IF NOT EXISTS hq_screen_window(session INTEGER NOT NULL, days INTEGER NOT NULL, symbol TEXT NOT NULL, exchange INTEGER NOT NULL, high6 INTEGER NOT NULL, volume5 INTEGER NOT NULL, PRIMARY KEY(session,days,symbol,exchange)) WITHOUT ROWID;") &&
 			 Exec("CREATE TABLE IF NOT EXISTS sync_state(dataset TEXT PRIMARY KEY, cursor TEXT NOT NULL, updated_at INTEGER NOT NULL);");
 
-	if (m_open)
-	{
-		std::unordered_set<std::string> columns;
-		db::CQueryTable schema = m_db->ExecQuery("PRAGMA table_info(bar);");
-		for (const auto& row : schema.m_rows)
-		{
-			if (1 < row.size())
-			{
-				columns.insert(db::to_string(row[1]));
-			}
-		}
-		m_open = m_db->BeginTransaction();
-		if (m_open)
-		{
-			m_open = (columns.contains("end_time") || Exec("ALTER TABLE bar ADD COLUMN end_time INTEGER NOT NULL DEFAULT 0;")) &&
-					 (columns.contains("completed") || Exec("ALTER TABLE bar ADD COLUMN completed INTEGER NOT NULL DEFAULT 0;")) &&
-					 (columns.contains("data_version") || Exec("ALTER TABLE bar ADD COLUMN data_version TEXT NOT NULL DEFAULT '0';")) &&
-					 (columns.contains("basis_version") || Exec("ALTER TABLE bar ADD COLUMN basis_version TEXT NOT NULL DEFAULT '';")) &&
-					 m_db->EndTransaction();
-			if (!m_open)
-			{
-				m_db->RollBackTransaction();
-			}
-		}
-	}
 	if (!m_open)
 	{
 		m_db.reset();
@@ -170,7 +145,7 @@ bool CHQRecorder::SaveMarketSnapshot(const CMarketSnapshot& snapshot, bool hongK
 	writer.EndArray();
 	writer.Bool(snapshot.m_directory_verified);
 	writer.EndArray();
-	std::string key = overview ? "market_overview_cn_v1" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2");
+	std::string key = overview ? "market_overview_cn_v2" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v3");
 	if (complete)
 	{
 		key += "_complete";
@@ -190,7 +165,7 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 		{
 			return std::nullopt;
 		}
-		std::string key = overview ? "market_overview_cn_v1" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v2");
+		std::string key = overview ? "market_overview_cn_v2" : (hongKong ? "market_snapshot_hk_v2" : "market_snapshot_cn_v3");
 		if (complete)
 		{
 			key += "_complete";
@@ -297,7 +272,7 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 	bool bOk = true;
 	for (const market::CBar& bar : bars)
 	{
-		std::string sql = "INSERT INTO bar(symbol,exchange,channel,begin_time,open,high,low,close,volume,turnover,price_scale,adjustment,source,end_time,completed,data_version,basis_version) VALUES(" +
+		std::string sql = "INSERT INTO hq_bar(symbol,exchange,channel,begin_time,open,high,low,close,volume,turnover,price_scale,adjustment,source,end_time,completed,data_version,basis_version,has_turnover) VALUES(" +
 						  Quote(bar.m_security.m_code) + "," + std::to_string(static_cast<int>(bar.m_security.m_market)) + "," +
 						  std::to_string(static_cast<int>(bar.m_channel)) + "," + std::to_string(bar.m_begin_time) + "," +
 						  std::to_string(bar.m_open_price) + "," + std::to_string(bar.m_high_price) + "," +
@@ -305,13 +280,13 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 						  std::to_string(bar.m_volume) + "," + std::to_string(bar.m_turnover) + "," +
 						  std::to_string(bar.m_price_scale) + "," + Quote(bar.m_adjustment) + "," + Quote(bar.m_source) + "," +
 						  std::to_string(bar.m_end_time) + "," + std::to_string(bar.m_completed) + "," +
-						  Quote(std::to_string(bar.m_data_version)) + "," + Quote(bar.m_basis_version) +
-						  ") ON CONFLICT(symbol,exchange,channel,begin_time,adjustment) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,turnover=" +
-						  (bar.m_hasTurnover ? "excluded.turnover" : "bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version"
-																					   " WHERE bar.completed=0 OR bar.end_time<=bar.begin_time OR bar.data_version='0'"
-																					   " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
-																					   " AND (length(excluded.data_version)>length(bar.data_version) OR"
-																					   " (length(excluded.data_version)=length(bar.data_version) AND excluded.data_version>=bar.data_version)))";
+						  Quote(std::to_string(bar.m_data_version)) + "," + Quote(bar.m_basis_version) + "," + std::to_string(bar.m_hasTurnover) +
+						  ") ON CONFLICT(symbol,exchange,channel,begin_time,adjustment) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,has_turnover=MAX(hq_bar.has_turnover,excluded.has_turnover),turnover=" +
+						  (bar.m_hasTurnover ? "excluded.turnover" : "hq_bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version"
+																						  " WHERE hq_bar.completed=0 OR hq_bar.end_time<=hq_bar.begin_time OR hq_bar.data_version='0'"
+																						  " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
+																						  " AND (length(excluded.data_version)>length(hq_bar.data_version) OR"
+																						  " (length(excluded.data_version)=length(hq_bar.data_version) AND excluded.data_version>=hq_bar.data_version)))";
 		if (!Exec(sql))
 		{
 			bOk = false;
@@ -329,14 +304,10 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 
 std::vector<market::CBar> CHQRecorder::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime)
 {
-	std::string sql = "SELECT begin_time,open,high,low,close,volume,turnover,price_scale,adjustment,source,end_time,completed,data_version,basis_version FROM bar WHERE symbol=" +
+	std::string sql = "SELECT begin_time,open,high,low,close,volume,turnover,price_scale,adjustment,source,end_time,completed,data_version,basis_version,has_turnover FROM hq_bar WHERE symbol=" +
 					  Quote(security.m_code) + " AND exchange=" + std::to_string(static_cast<int>(security.m_market)) +
 					  " AND channel=" + std::to_string(static_cast<int>(channel)) + " AND adjustment IN ('','none') AND begin_time BETWEEN " +
 					  std::to_string(nBeginTime) + " AND " + std::to_string(nEndTime);
-	if (market::Channel::bar_1m == channel)
-	{
-		sql += " AND source<>'tencent'";
-	}
 	sql += " ORDER BY begin_time, adjustment DESC";
 
 	std::vector<market::CBar> result;
@@ -349,7 +320,7 @@ std::vector<market::CBar> CHQRecorder::QueryBars(const market::CSecurity& securi
 	result.reserve(rows.size());
 	for (const auto& row : rows)
 	{
-		if (14 != row.size())
+		if (15 != row.size())
 		{
 			continue;
 		}
@@ -371,6 +342,7 @@ std::vector<market::CBar> CHQRecorder::QueryBars(const market::CSecurity& securi
 		{
 			continue;
 		}
+		bar.m_hasTurnover = "1" == db::to_string(row[14]);
 		bar.m_completed = 0 != completed;
 		bar.m_basis_version = db::to_string(row[13]);
 		bar.m_adjustment = db::to_string(row[8]);
@@ -393,7 +365,7 @@ CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int
 	std::string sql =
 		"WITH unadjusted AS (SELECT symbol,exchange,begin_time,high,volume,price_scale,source,"
 		" ROW_NUMBER() OVER (PARTITION BY symbol,exchange,begin_time ORDER BY adjustment DESC) AS revision"
-		" FROM bar WHERE channel=5 AND exchange IN (1,2) AND adjustment IN ('','none') AND completed=1"
+		" FROM hq_bar WHERE channel=5 AND exchange IN (1,2) AND adjustment IN ('','none') AND completed=1"
 		" AND begin_time>= " +
 		std::to_string(sessionStart - 86400000LL * (3 * (std::max)(days, 5) + 14)) +
 		" AND begin_time<" + std::to_string(sessionStart) + " AND end_time>begin_time AND end_time<=" + std::to_string(sessionStart) +
@@ -406,12 +378,12 @@ CHQRecorder::_TyScreenHistory CHQRecorder::QueryScreenHistory(int days, std::int
 		" WHEN 3 THEN 1000 WHEN 4 THEN 100 WHEN 5 THEN 10 WHEN 6 THEN 1 END END),"
 		" COUNT(CASE WHEN day<=" +
 		std::to_string(days) + " AND high>0 AND price_scale BETWEEN 0 AND 6 THEN 1 END),"
-							   " AVG(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN volume END),"
-							   " COUNT(CASE WHEN day<=5 AND source='akshare' AND volume>0 THEN 1 END)"
+							   " AVG(CASE WHEN day<=5 AND volume>0 THEN volume END),"
+							   " COUNT(CASE WHEN day<=5 AND volume>0 THEN 1 END)"
 							   " FROM ranked WHERE day<=" +
 		std::to_string((std::max)(days, 5)) + " GROUP BY symbol,exchange"
 											  " UNION ALL SELECT symbol,exchange,high6,days,volume5/5.0,CASE WHEN volume5>0 THEN 5 ELSE 0 END"
-											  " FROM screen_window WHERE days=" +
+											  " FROM hq_screen_window WHERE days=" +
 		std::to_string(days) +
 		" AND session=CAST(strftime('%Y%m%d'," + std::to_string(sessionStart / 1000) +
 		",'unixepoch','+8 hours') AS INTEGER) AND high6>0 AND exchange IN (1,2)";

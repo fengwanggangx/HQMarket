@@ -92,14 +92,14 @@ def rules_from_previous(rows, overrides):
 def quote_closes(exec_dir, template, now, trading_day=None):
     trading_day = trading_day or now.date()
     sys.path.insert(0, str(exec_dir / "python/scripts"))
-    from providers.mootdx_provider import MooTdxProvider
-    provider = MooTdxProvider()
+    from providers.tencent_provider import TencentProvider
+    provider = TencentProvider()
     instruments = [{"symbol": code, "exchange": market} for code, market in template]
     result = {}
     # Fetch independent chunks so a failed response leaves only that chunk pending.
     for offset in range(0, len(instruments), 60):
         try:
-            quotes = provider.dated_mainland_quotes(instruments[offset:offset + 60])
+            quotes = provider.quotes(instruments[offset:offset + 60])
         except (OSError, RuntimeError, ValueError) as error:
             print(f"daily quote batch {offset // 60 + 1} failed: {error}", file=sys.stderr)
             continue

@@ -115,7 +115,10 @@
     <ClCompile Include="network\common_net.cpp">
       <Filter>network</Filter>
     </ClCompile>
-    <ClCompile Include="provider\CMooTdxProvider.cpp">
+    <ClCompile Include="provider\CHQProviderManager.cpp">
+      <Filter>provider</Filter>
+    </ClCompile>
+    <ClCompile Include="provider\CPythonHQProvider.cpp">
       <Filter>provider</Filter>
     </ClCompile>
     <ClCompile Include="provider\CAkShareProvider.cpp">
@@ -204,7 +207,10 @@
     <ClInclude Include="quote\CHQEngine.h">
       <Filter>quote</Filter>
     </ClInclude>
-    <ClInclude Include="quote\IMarketProvider.h">
+    <ClInclude Include="quote\BarAggregation.h">
+      <Filter>quote</Filter>
+    </ClInclude>
+    <ClInclude Include="quote\IHQProvider.h">
       <Filter>quote</Filter>
     </ClInclude>
     <ClInclude Include="quote\MarketTypes.h">
@@ -236,6 +242,21 @@
     </ClInclude>
     <ClInclude Include="network\common_net.h">
       <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="provider\CHQProviderManager.h">
+      <Filter>provider</Filter>
+    </ClInclude>
+    <ClInclude Include="provider\PythonValues.h">
+      <Filter>provider</Filter>
+    </ClInclude>
+    <ClInclude Include="provider\CPythonHQProvider.h">
+      <Filter>provider</Filter>
+    </ClInclude>
+    <ClInclude Include="provider\CTencentProvider.h">
+      <Filter>provider</Filter>
+    </ClInclude>
+    <ClInclude Include="provider\CSinaProvider.h">
+      <Filter>provider</Filter>
     </ClInclude>
     <ClInclude Include="provider\CMooTdxProvider.h">
       <Filter>provider</Filter>

@@ -1,12 +1,17 @@
 #include "../log/CLogger.h"
 #include "../common/datetime.h"
 #include "CMooTdxProvider.h"
-#include <Python.h>
+#include "../common/utility.h"
+#include "../ini/CINIHandler.h"
+#include "CAkShareProvider.h"
+#include "CTencentProvider.h"
+#include "CSinaProvider.h"
+#include "CHQProviderManager.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <limits>
+#include <unordered_set>
 #include <iostream>
 
 namespace provider
@@ -25,133 +30,222 @@ namespace provider
 			return session.first <= minute && minute < session.second;
 		});
 	}
-	static const char* ExchangeName(market::Exchange value)
-	{
-		if (market::Exchange::sse == value)
-		{
-			return "SSE";
-		}
-		if (market::Exchange::szse == value)
-		{
-			return "SZSE";
-		}
-		if (market::Exchange::bse == value)
-		{
-			return "BSE";
-		}
-		if (market::Exchange::hkex == value)
-		{
-			return "HKEX";
-		}
-		return "UNKNOWN";
-	}
-	static std::int64_t Fixed(PyObject* dictionary, const char* name, int scale = 4)
-	{
-		PyObject* value = PyDict_GetItemString(dictionary, name);
-		if (nullptr == value)
-		{
-			return 0;
-		}
-		double scaled = PyFloat_AsDouble(value) * std::pow(10.0, scale);
-		if (nullptr != PyErr_Occurred())
-		{
-			PyErr_Clear();
-			return 0;
-		}
-		double limit = static_cast<double>((std::numeric_limits<std::int64_t>::max)());
-		if (!std::isfinite(scaled) || scaled >= limit || scaled < -limit)
-		{
-			return 0;
-		}
-		return static_cast<std::int64_t>(std::llround(scaled));
-	}
-	static std::int64_t Integer(PyObject* dictionary, const char* name)
-	{
-		PyObject* value = PyDict_GetItemString(dictionary, name);
-		if (nullptr == value)
-		{
-			return 0;
-		}
-		return 0 != PyLong_Check(value) ? PyLong_AsLongLong(value) : static_cast<std::int64_t>(PyFloat_AsDouble(value));
-	}
-	static std::string String(PyObject* dictionary, const char* name)
-	{
-		PyObject* value = PyDict_GetItemString(dictionary, name);
-		const char* pValue = nullptr != value ? PyUnicode_AsUTF8(value) : nullptr;
-		if (nullptr == pValue)
-		{
-			PyErr_Clear();
-			return {};
-		}
-		return pValue;
-	}
-	static void PrintPythonError(const char* context)
-	{
-		PyObject* errorType = nullptr;
-		PyObject* errorValue = nullptr;
-		PyObject* errorTraceback = nullptr;
-		PyErr_Fetch(&errorType, &errorValue, &errorTraceback);
-		PyErr_NormalizeException(&errorType, &errorValue, &errorTraceback);
-
-		PyObject* errorText = nullptr != errorValue ? PyObject_Str(errorValue) : nullptr;
-		const char* message = nullptr != errorText ? PyUnicode_AsUTF8(errorText) : nullptr;
-		CLogger::Write(Level::Error, "provider", context, ": ", (nullptr != message ? message : "unknown Python error"));
-
-		Py_XDECREF(errorText);
-		Py_XDECREF(errorTraceback);
-		Py_XDECREF(errorValue);
-		Py_XDECREF(errorType);
-		PyErr_Clear();
-	}
-
-	CMooTdxProvider::~CMooTdxProvider()
+	CHQProviderManager::~CHQProviderManager()
 	{
 		Stop();
 	}
-	const char* CMooTdxProvider::Name() const
-	{
-		return "mootdx";
-	}
-	std::string CMooTdxProvider::MakeKey(const market::CChannelInfo& s)
+	std::string CHQProviderManager::MakeKey(const market::CChannelInfo& s)
 	{
 		return s.m_security.String() + ":" + std::to_string(static_cast<int>(s.m_channel));
 	}
-	bool CMooTdxProvider::Initialize()
+	void CHQProviderManager::AddRoute(market::Exchange exchange, market::Channel channel, const char* key, const char* defaults)
 	{
-		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* module = PyImport_ImportModule("providers.mootdx_provider");
-		PyObject* type = nullptr != module ? PyObject_GetAttrString(module, "MooTdxProvider") : nullptr;
-		PyObject* instance = nullptr != type ? PyObject_CallNoArgs(type) : nullptr;
-		PyObject* result = nullptr != instance ? PyObject_CallMethod(instance, "initialize", nullptr) : nullptr;
-		bool bOk = nullptr != result;
-		Py_XDECREF(result);
-		Py_XDECREF(type);
-		Py_XDECREF(module);
-		if (!bOk)
+		std::string section = market::Exchange::hkex == exchange ? "HQRoute.HK" : "HQRoute.AShare";
+		std::string order = ini::CINIHandler::InstanceRef().GetValue(ini::Config::System, section, key, std::string(defaults));
+		std::vector<std::string> names;
+		utility::split(order, names, ',');
+		for (std::string& name : names)
 		{
-			PrintPythonError("MooTdxProvider initialization failed");
+			std::erase(name, ' ');
+			for (const auto& source : m_providers)
+			{
+				if (name == source->Name() && source->Supports(exchange, channel))
+				{
+					std::string label = "{provider=\"" + name + "\",exchange=\"" + market::GetMarketString(exchange) + "\",channel=\"" + key + "\"}";
+					m_routes.push_back({ source.get(), exchange, channel, std::move(label) });
+				}
+			}
+		}
+	}
+
+	bool CHQProviderManager::Initialize()
+	{
+		if (m_running)
+		{
+			return true;
+		}
+		ini::CINIHandler& cfg = ini::CINIHandler::InstanceRef();
+		m_threshold = std::max(1, cfg.GetValue(ini::Config::System, "HQProvider", "failures", 2));
+		m_cooldown = std::max(1, cfg.GetValue(ini::Config::System, "HQProvider", "cooldown_seconds", 30));
+		auto add = [&](std::unique_ptr<market::IHQProvider> source)
+		{
+			if (0 != cfg.GetValue(ini::Config::System, std::string("HQProvider.") + source->Name(), "enabled", 1) && source->Initialize())
+			{
+				m_providers.emplace_back(std::move(source));
+			}
+		};
+		add(std::make_unique<CMooTdxProvider>());
+		add(std::make_unique<CTencentProvider>());
+		add(std::make_unique<CSinaProvider>());
+		add(std::make_unique<CAkShareProvider>());
+		for (const auto& source : m_providers)
+		{
+			if (nullptr != dynamic_cast<CAkShareProvider*>(source.get()))
+			{
+				m_catalog = static_cast<CAkShareProvider*>(source.get());
+			}
+		}
+		for (market::Exchange exchange : { market::Exchange::sse, market::Exchange::szse, market::Exchange::bse, market::Exchange::hkex })
+		{
+			bool hk = market::Exchange::hkex == exchange;
+			AddRoute(exchange, market::Channel::quote, "quote", hk ? "akshare,tencent" : "mootdx,tencent");
+			AddRoute(exchange, market::Channel::intraday, "intraday", "mootdx");
+			AddRoute(exchange, market::Channel::bar_1m, "bar_1m", hk ? "akshare" : "akshare,sina,tencent");
+			AddRoute(exchange, market::Channel::bar_1d, "bar_1d", "akshare,tencent");
+		}
+		bool quotes = false;
+		bool history = false;
+		for (const auto& route : m_routes)
+		{
+			quotes |= market::Channel::quote == route.m_channel;
+			history |= market::Channel::quote != route.m_channel;
+		}
+		m_history_status = { history, history ? "ready" : "no history route" };
+		m_status = { quotes, quotes ? "ready" : "no quote route" };
+		if (!quotes && !history)
+		{
+			Stop();
+			return false;
+		}
+		m_running = true;
+		m_thread = std::thread(&CHQProviderManager::Run, this);
+		return true;
+	}
+
+	void CHQProviderManager::PopulateSecurityAliases(std::vector<market::CSecurityInfo>& infos)
+	{
+		if (nullptr != m_catalog)
+		{
+			m_catalog->PopulateSecurityAliases(infos);
+		}
+	}
+
+	std::vector<market::CSector> CHQProviderManager::QuerySectors(market::SectorType type)
+	{
+		return nullptr != m_catalog ? m_catalog->QuerySectors(type) : std::vector<market::CSector>{};
+	}
+
+	bool CHQProviderManager::Acquire(CRoute& route)
+	{
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		if (route.m_retry > std::chrono::steady_clock::now() || route.m_pending >= (route.m_failures >= m_threshold ? 1 : 4))
+		{
+			return false;
+		}
+		++route.m_pending;
+		++route.m_requests;
+		return true;
+	}
+
+	void CHQProviderManager::Finish(CRoute& route, bool success)
+	{
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		--route.m_pending;
+		if (success)
+		{
+			route.m_failures = 0;
+			route.m_retry = {};
 		}
 		else
 		{
-			m_provider = instance;
+			++route.m_errors;
+			if (++route.m_failures >= m_threshold)
+			{
+				route.m_retry = std::chrono::steady_clock::now() + std::chrono::seconds(m_cooldown);
+			}
 		}
-		if (!bOk)
-		{
-			Py_XDECREF(instance);
-		}
-		PyGILState_Release(gil);
-		{
-			std::lock_guard<std::mutex> lck(m_state_mutex);
-			m_status = { bOk, bOk ? "connected" : "initialization failed" };
-		}
-		if (bOk)
-		{
-			m_running = true;
-			m_thread = std::thread(&CMooTdxProvider::Run, this);
-		}
-		return bOk;
 	}
-	bool CMooTdxProvider::Subscribe(const std::vector<market::CChannelInfo>& values)
+
+	void CHQProviderManager::AppendMetrics(std::ostringstream& out) const
+	{
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		for (const auto& route : m_routes)
+		{
+			out << "hqmarket_provider_requests_total" << route.m_label << " " << route.m_requests << "\n";
+			out << "hqmarket_provider_errors_total" << route.m_label << " " << route.m_errors << "\n";
+			out << "hqmarket_provider_circuit_open" << route.m_label << " " << (route.m_retry > std::chrono::steady_clock::now()) << "\n";
+		}
+	}
+
+	market::CProviderStatus CHQProviderManager::HistoryStatus() const
+	{
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		return m_history_status;
+	}
+
+	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
+	{
+		for (auto& route : m_routes)
+		{
+			if (security.m_market != route.m_exchange || market::Channel::intraday != route.m_channel || !Acquire(route))
+			{
+				continue;
+			}
+			auto points = route.m_provider->QueryIntraday(security, begin, end, status);
+			Finish(route, status.m_healthy);
+			if (!points.empty())
+			{
+				return points;
+			}
+		}
+		return {};
+	}
+
+	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status)
+	{
+		std::vector<market::CBar> bars;
+		market::CProviderStatus result{ false, "no available history route" };
+		bool empty = false;
+		// Keep a session on one feed. The auction can be a separate row or
+		// included in the first minute, so mixing rows would double count it.
+		std::int64_t last = end;
+		for (auto& route : m_routes)
+		{
+			if (route.m_exchange != security.m_market || route.m_channel != channel || !Acquire(route))
+			{
+				continue;
+			}
+			market::CProviderStatus attempt;
+			auto page = route.m_provider->QueryBars(security, channel, begin, last, &attempt);
+			Finish(route, attempt.m_healthy);
+			if (page.empty())
+			{
+				empty |= attempt.m_healthy;
+				if (bars.empty())
+				{
+					result = std::move(attempt);
+				}
+				continue;
+			}
+			std::ranges::sort(page, {}, &market::CBar::m_begin_time);
+			page.erase(std::ranges::unique(page, {}, &market::CBar::m_begin_time).begin(), page.end());
+			result = { true, bars.empty() ? route.m_provider->Name() : "multiple providers" };
+			bars.insert(bars.begin(), std::make_move_iterator(page.begin()), std::make_move_iterator(page.end()));
+			if (market::Channel::bar_1m != channel)
+			{
+				break;
+			}
+			std::int64_t firstDay = market::MarketDateIndex(bars.front().m_begin_time);
+			if (market::MarketDateIndex(begin) >= firstDay)
+			{
+				break;
+			}
+			last = firstDay * 86400000 - 8 * 3600000 - 1;
+		}
+		if (bars.empty() && empty)
+		{
+			result = { true, "no bars in range" };
+		}
+		if (nullptr != status)
+		{
+			*status = result;
+		}
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		m_history_status = std::move(result);
+		return bars;
+	}
+
+	bool CHQProviderManager::Subscribe(const std::vector<market::CChannelInfo>& values)
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
 		for (const auto& value : values)
@@ -163,7 +257,7 @@ namespace provider
 		}
 		return true;
 	}
-	bool CMooTdxProvider::Unsubscribe(const std::vector<market::CChannelInfo>& values)
+	bool CHQProviderManager::Unsubscribe(const std::vector<market::CChannelInfo>& values)
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
 		for (const auto& value : values)
@@ -173,27 +267,22 @@ namespace provider
 		}
 		return true;
 	}
-	std::vector<market::CBar> CMooTdxProvider::QueryBars(const market::CSecurity&, market::Channel, std::int64_t,
-		std::int64_t)
-	{
-		return {};
-	}
-	market::CProviderStatus CMooTdxProvider::GetStatus() const
+	market::CProviderStatus CHQProviderManager::GetStatus() const
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
 		return m_status;
 	}
-	void CMooTdxProvider::SetQuoteHandler(_TyQuoteHandler handler)
+	void CHQProviderManager::SetQuoteHandler(_TyQuoteHandler handler)
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
 		m_quote_handler = std::move(handler);
 	}
-	void CMooTdxProvider::SetDepthHandler(_TyDepthHandler handler)
+	void CHQProviderManager::SetDepthHandler(_TyDepthHandler handler)
 	{
 		std::lock_guard<std::mutex> lck(m_state_mutex);
 		m_depth_handler = std::move(handler);
 	}
-	void CMooTdxProvider::Run()
+	void CHQProviderManager::Run()
 	{
 		int nFailures = 0;
 		int waits[] = { 1, 2, 5, 10, 30 };
@@ -367,85 +456,45 @@ namespace provider
 			}
 		}
 	}
-	std::size_t CMooTdxProvider::Poll(const std::vector<market::CSecurity>& securities, std::vector<market::CQuote>* scan)
+	std::size_t CHQProviderManager::Poll(const std::vector<market::CSecurity>& securities, std::vector<market::CQuote>* scan)
 	{
 		std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-		PyGILState_STATE gil = PyGILState_Ensure();
-		std::unordered_map<std::string, market::CSecurity> securityByKey;
-		securityByKey.reserve(securities.size());
-		PyObject* list = PyList_New(static_cast<Py_ssize_t>(securities.size()));
-		for (std::size_t i = 0; i < securities.size(); ++i)
-		{
-			securityByKey.emplace(securities[i].m_code + ":" + ExchangeName(securities[i].m_market), securities[i]);
-			PyObject* item = Py_BuildValue("{s:s,s:s}", "symbol", securities[i].m_code.c_str(), "exchange",
-				ExchangeName(securities[i].m_market));
-			PyList_SET_ITEM(list, static_cast<Py_ssize_t>(i), item);
-		}
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "quotes", "OO", list, nullptr == scan ? Py_False : Py_True);
-		Py_DECREF(list);
-		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
 		std::size_t validCount = 0;
-		std::string invalidPrices;
-		if (bOk)
+		std::unordered_map<market::Exchange, std::vector<market::CSecurity>> pending;
+		for (const auto& security : securities)
 		{
-			for (Py_ssize_t i = 0; i < PyList_Size(result); ++i)
+			pending[security.m_market].push_back(security);
+		}
+		for (auto& route : m_routes)
+		{
+			if (market::Channel::quote != route.m_channel)
 			{
-				PyObject* row = PyList_GetItem(result, i);
-				if (0 == PyDict_Check(row))
+				continue;
+			}
+			const auto mIter = pending.find(route.m_exchange);
+			if (pending.end() == mIter || mIter->second.empty() || !Acquire(route))
+			{
+				continue;
+			}
+			auto& missing = mIter->second;
+			std::vector<market::CQuoteSnapshot> snapshots = route.m_provider->QueryQuotes(missing);
+			std::unordered_set<std::string> received;
+			for (auto& snapshot : snapshots)
+			{
+				market::CQuote& quote = snapshot.m_quote;
+				market::CDepth& depth = snapshot.m_depth;
+				std::int64_t sourceTime = 0 < quote.m_exchange_time ? quote.m_exchange_time : quote.m_receive_time;
+				if (nullptr != scan && market::MarketDateIndex(sourceTime) != market::MarketDateIndex(NowMs()))
 				{
 					continue;
 				}
-				std::string strSymbol = String(row, "symbol");
-				std::string strExchange = String(row, "exchange");
-				const auto securityIter = securityByKey.find(strSymbol + ":" + strExchange);
-				if (securityByKey.end() == securityIter)
-				{
-					continue;
-				}
-				bool stale = Py_True == PyDict_GetItemString(row, "stale");
-				if (!stale)
-				{
-					++validCount;
-				}
-				std::int64_t now = NowMs();
-				market::CQuote quote;
-				quote.m_security = securityIter->second;
-				securityByKey.erase(securityIter);
-				quote.m_receive_time = Integer(row, "snapshot_time_ms");
-				if (0 == quote.m_receive_time)
-				{
-					quote.m_receive_time = now;
-				}
-				quote.m_exchange_time = Integer(row, "exchange_time_ms");
-				quote.m_last_price = Fixed(row, "price");
-				quote.m_open_price = Fixed(row, "open");
-				quote.m_high_price = Fixed(row, "high");
-				quote.m_low_price = Fixed(row, "low");
-				quote.m_pre_close = Fixed(row, "last_close");
-				quote.m_volume = Integer(row, "vol");
-				quote.m_turnover = Fixed(row, "amount", 2);
-				quote.m_source = String(row, "source");
-				quote.m_stale = stale;
+				received.emplace(quote.m_security.m_code);
+				++validCount;
 				if (nullptr != scan)
 				{
-					if (0 >= quote.m_last_price)
-					{
-						if (!invalidPrices.empty())
-						{
-							invalidPrices += ", ";
-						}
-						invalidPrices += quote.m_security.String() + " (" + quote.m_source + ")";
-						continue;
-					}
-					std::int64_t sourceTime = 0 < quote.m_exchange_time ? quote.m_exchange_time : quote.m_receive_time;
-					bool currentDay = market::MarketDateIndex(sourceTime) == market::MarketDateIndex(now);
-					if (!stale && currentDay)
-					{
-						scan->emplace_back(std::move(quote));
-					}
+					scan->emplace_back(std::move(quote));
 					continue;
 				}
-				if (!stale)
 				{
 					std::chrono::steady_clock::time_point refreshed = std::chrono::steady_clock::now();
 					std::lock_guard<std::mutex> lock(m_state_mutex);
@@ -458,20 +507,6 @@ namespace provider
 						m_interval_count = (std::min)(m_interval_count + 1, m_refresh_intervals.size());
 					}
 					m_last_refresh.insert_or_assign(std::move(key), refreshed);
-				}
-				market::CDepth depth;
-				depth.m_security = quote.m_security;
-				depth.m_receive_time = quote.m_receive_time;
-				depth.m_exchange_time = quote.m_exchange_time;
-				depth.m_source = quote.m_source;
-				depth.m_stale = stale;
-				for (int level = 1; level <= 5; ++level)
-				{
-					std::string suffix = std::to_string(level);
-					depth.m_bids.push_back(
-						{ Fixed(row, ("bid" + suffix).c_str()), Integer(row, ("bid_vol" + suffix).c_str()), 4 });
-					depth.m_asks.push_back(
-						{ Fixed(row, ("ask" + suffix).c_str()), Integer(row, ("ask_vol" + suffix).c_str()), 4 });
 				}
 				_TyQuoteHandler quoteHandler;
 				_TyDepthHandler depthHandler;
@@ -489,23 +524,11 @@ namespace provider
 					depthHandler(std::move(depth));
 				}
 			}
-		}
-		if (!bOk)
-		{
-			if (nullptr != PyErr_Occurred())
+			Finish(route, !received.empty());
+			std::erase_if(missing, [&received](const market::CSecurity& security)
 			{
-				PrintPythonError("MooTdxProvider quote request failed");
-			}
-			else
-			{
-				CLogger::Write(Level::Error, "provider", "MooTdxProvider quote request failed: invalid Python result");
-			}
-		}
-		Py_XDECREF(result);
-		PyGILState_Release(gil);
-		if (!invalidPrices.empty())
-		{
-			CLogger::Write(Level::Warning, "market", "Scan excluded invalid prices: ", invalidPrices);
+				return received.contains(security.m_code);
+			});
 		}
 		if (nullptr == scan)
 		{
@@ -523,7 +546,7 @@ namespace provider
 		}
 		return validCount;
 	}
-	void CMooTdxProvider::Wait(std::chrono::milliseconds duration)
+	void CHQProviderManager::Wait(std::chrono::milliseconds duration)
 	{
 		std::unique_lock<std::mutex> lock(m_wait_mutex);
 		m_wait_condition.wait_for(lock, duration, [this]()
@@ -532,11 +555,11 @@ namespace provider
 		});
 	}
 
-	void CMooTdxProvider::Stop()
+	void CHQProviderManager::Stop()
 	{
 		{
 			std::lock_guard<std::mutex> lock(m_wait_mutex);
-			if (!m_running.exchange(false))
+			if (!m_running.exchange(false) && m_providers.empty())
 			{
 				return;
 			}
@@ -546,9 +569,11 @@ namespace provider
 		{
 			m_thread.join();
 		}
-		PyGILState_STATE gil = PyGILState_Ensure();
-		Py_XDECREF(static_cast<PyObject*>(m_provider));
-		m_provider = nullptr;
-		PyGILState_Release(gil);
+		m_catalog = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(m_route_mutex);
+			m_routes.clear();
+		}
+		m_providers.clear();
 	}
 } // namespace provider

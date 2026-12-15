@@ -1,28 +1,22 @@
-#ifndef __CAKSHARE_PROVIDER_H__
-#define __CAKSHARE_PROVIDER_H__
-#include "../quote/IMarketProvider.h"
+#pragma once
+#include "CPythonHQProvider.h"
 #include <chrono>
-#include <mutex>
 #include <unordered_map>
 namespace provider
 {
-	class CAkShareProvider final : public market::IMarketProvider
+	class CAkShareProvider final : public CPythonHQProvider
 	{
 	public:
-		~CAkShareProvider() override;
-		const char* Name() const override;
-		bool Initialize() override;
-		bool Subscribe(const std::vector<market::CChannelInfo>&) override;
-		bool Unsubscribe(const std::vector<market::CChannelInfo>&) override;
-		std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime) override
+		CAkShareProvider() : CPythonHQProvider("akshare", "providers.akshare_provider", "AkShareProvider")
 		{
-			return QueryBars(security, channel, nBeginTime, nEndTime, nullptr);
 		}
-		std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus);
-		market::CProviderStatus GetStatus() const override;
-		void SetQuoteHandler(_TyQuoteHandler) override;
-		void SetDepthHandler(_TyDepthHandler) override;
-		void Stop() override;
+
+		bool Supports(market::Exchange exchange, market::Channel channel) const override
+		{
+			bool hk = market::Exchange::hkex == exchange;
+			bool quote = market::Channel::quote == channel || market::Channel::depth == channel;
+			return (hk && quote) || market::Channel::bar_1d == channel || market::Channel::bar_1m == channel;
+		}
 		std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
 		bool RefreshSecurityInfos(bool marketScanEnabled = false);
 		void PopulateSecurityAliases(std::vector<market::CSecurityInfo>& securityInfos);
@@ -30,11 +24,6 @@ namespace provider
 		market::CSectorConstituents QuerySectorConstituents(market::SectorType type, const std::string& strSectorCode);
 
 	private:
-		mutable std::mutex m_state_mutex;
-		mutable std::mutex m_status_mutex;
-		market::CProviderStatus m_status;
-		void SetStatus(market::CProviderStatus status);
-		void* m_provider{ nullptr };
 		std::vector<market::CSecurityInfo> m_security_infos;
 		std::vector<market::CSector> m_sectors;
 		std::unordered_map<std::string, market::CSectorConstituents> m_sector_constituents;
@@ -42,4 +31,3 @@ namespace provider
 		std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_sector_constituent_expiry;
 	};
 } // namespace provider
-#endif

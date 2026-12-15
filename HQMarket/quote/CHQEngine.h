@@ -3,8 +3,7 @@
 
 #include "CHQCache.h"
 #include "CHQRecorder.h"
-#include "../provider/CAkShareProvider.h"
-#include "../provider/CMooTdxProvider.h"
+#include "../provider/CHQProviderManager.h"
 #include <array>
 #include <chrono>
 #include <thread>
@@ -93,6 +92,7 @@ public:
 	bool Unsubscribe(const std::vector<market::CChannelInfo>& infos);
 	std::optional<market::CQuote> QueryQuote(const market::CSecurity& security, std::uint64_t* sequence = nullptr) const;
 	std::optional<market::CQuote> QueryDisplayQuote(const market::CSecurity& security) const;
+	std::vector<market::CIntradayPoint> QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status);
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus = nullptr);
 	std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
 	CHQRecorder::_TyScreenHistory QueryScreenHistory(int days, std::int64_t sessionStart);
@@ -126,8 +126,7 @@ private:
 
 	std::jthread m_security_cache_thread;
 	std::jthread m_industry_thread;
-	provider::CMooTdxProvider m_mootdx;
-	provider::CAkShareProvider m_akshare;
+	provider::CHQProviderManager m_providers;
 	CHQCache m_cache;
 	CHQRecorder m_recorder;
 	mutable std::shared_mutex m_snapshot_mutex;
@@ -137,7 +136,8 @@ private:
 	std::optional<CMarketOverview> m_market_overview;
 	std::optional<CMarketOverview> m_complete_market_overview;
 	std::mutex m_history_mutex;
-	std::mutex m_history_fetch_mutex;
+	std::shared_mutex m_history_lifetime_mutex;
+	std::array<std::mutex, 64> m_history_locks;
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_history_refreshes;
 	_TyQuoteHandler m_quote_handler;
 	_TyDepthHandler m_depth_handler;

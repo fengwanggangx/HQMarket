@@ -4,8 +4,7 @@
 #include "../../network/CHttpServer.h"
 #include "../../network/CNetPool.h"
 #include "../../network/CNetTools.h"
-#include "../../provider/CMooTdxProvider.h"
-#include "../../provider/CAkShareProvider.h"
+#include "../../provider/CHQProviderManager.h"
 #include "../../python/CPythonRuntime.h"
 #include <utility>
 
@@ -105,19 +104,18 @@ bool CPythonRuntime::IsInitialized() const
 
 namespace provider
 {
-	CMooTdxProvider::~CMooTdxProvider()
+	CHQProviderManager::~CHQProviderManager()
 	{
 		Stop();
 	}
-	const char* CMooTdxProvider::Name() const
+	void CHQProviderManager::AppendMetrics(std::ostringstream&) const
 	{
-		return "offline-realtime";
 	}
-	bool CMooTdxProvider::Initialize()
+	bool CHQProviderManager::Initialize()
 	{
 		return true;
 	}
-	bool CMooTdxProvider::Subscribe(const std::vector<market::CChannelInfo>& infos)
+	bool CHQProviderManager::Subscribe(const std::vector<market::CChannelInfo>& infos)
 	{
 		++hqtest::State().m_subscribe_calls;
 		for (const auto& info : infos)
@@ -126,7 +124,7 @@ namespace provider
 		}
 		return true;
 	}
-	bool CMooTdxProvider::Unsubscribe(const std::vector<market::CChannelInfo>& infos)
+	bool CHQProviderManager::Unsubscribe(const std::vector<market::CChannelInfo>& infos)
 	{
 		++hqtest::State().m_unsubscribe_calls;
 		for (const auto& info : infos)
@@ -135,56 +133,33 @@ namespace provider
 		}
 		return true;
 	}
-	std::vector<market::CBar> CMooTdxProvider::QueryBars(const market::CSecurity&, market::Channel, std::int64_t, std::int64_t)
-	{
-		return {};
-	}
-	market::CProviderStatus CMooTdxProvider::GetStatus() const
+	market::CProviderStatus CHQProviderManager::GetStatus() const
 	{
 		return { true, "offline" };
 	}
-	void CMooTdxProvider::SetQuoteHandler(_TyQuoteHandler handler)
+	void CHQProviderManager::SetQuoteHandler(_TyQuoteHandler handler)
 	{
 		hqtest::State().m_quote_handler = std::move(handler);
 	}
-	void CMooTdxProvider::SetDepthHandler(_TyDepthHandler handler)
+	void CHQProviderManager::SetDepthHandler(_TyDepthHandler handler)
 	{
 		hqtest::State().m_depth_handler = std::move(handler);
 	}
-	void CMooTdxProvider::Stop()
+	void CHQProviderManager::Stop()
 	{
 		hqtest::State().m_quote_handler = {};
 		hqtest::State().m_depth_handler = {};
 	}
-	CAkShareProvider::~CAkShareProvider()
-	{
-		Stop();
-	}
-	const char* CAkShareProvider::Name() const
-	{
-		return "offline-history";
-	}
-	bool CAkShareProvider::Initialize()
-	{
-		return true;
-	}
-	void CAkShareProvider::PopulateSecurityAliases(std::vector<market::CSecurityInfo>&)
+	void CHQProviderManager::PopulateSecurityAliases(std::vector<market::CSecurityInfo>&)
 	{
 	}
 
-	bool CAkShareProvider::RefreshSecurityInfos(bool)
+	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
 	{
-		return true;
+		return {};
 	}
-	bool CAkShareProvider::Subscribe(const std::vector<market::CChannelInfo>&)
-	{
-		return false;
-	}
-	bool CAkShareProvider::Unsubscribe(const std::vector<market::CChannelInfo>&)
-	{
-		return false;
-	}
-	std::vector<market::CBar> CAkShareProvider::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status)
+
+	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status)
 	{
 		++hqtest::State().m_historyCalls;
 		if ("600000" == security.m_code)
@@ -221,31 +196,11 @@ namespace provider
 		bar.m_source = "akshare";
 		return { bar };
 	}
-	market::CProviderStatus CAkShareProvider::GetStatus() const
+	market::CProviderStatus CHQProviderManager::HistoryStatus() const
 	{
 		return { true, "offline" };
 	}
-	void CAkShareProvider::SetQuoteHandler(_TyQuoteHandler)
-	{
-	}
-	void CAkShareProvider::SetDepthHandler(_TyDepthHandler)
-	{
-	}
-	void CAkShareProvider::Stop()
-	{
-	}
-	std::vector<market::CSecurityInfo> CAkShareProvider::QuerySecurityInfos() const
-	{
-		market::CSecurityInfo info;
-		info.m_security = { "600519", market::Exchange::sse };
-		info.m_name = "Sample \"name\" \\ exchange";
-		return { info };
-	}
-	std::vector<market::CSector> CAkShareProvider::QuerySectors(market::SectorType)
-	{
-		return {};
-	}
-	market::CSectorConstituents CAkShareProvider::QuerySectorConstituents(market::SectorType, const std::string&)
+	std::vector<market::CSector> CHQProviderManager::QuerySectors(market::SectorType)
 	{
 		return {};
 	}

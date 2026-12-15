@@ -94,6 +94,34 @@ namespace
 		{
 			return market::Channel::bar_1d;
 		}
+		if ("intraday" == v)
+		{
+			return market::Channel::intraday;
+		}
+		if ("bar_5m" == v)
+		{
+			return market::Channel::bar_5m;
+		}
+		if ("bar_15m" == v)
+		{
+			return market::Channel::bar_15m;
+		}
+		if ("bar_30m" == v)
+		{
+			return market::Channel::bar_30m;
+		}
+		if ("bar_60m" == v)
+		{
+			return market::Channel::bar_60m;
+		}
+		if ("bar_1w" == v)
+		{
+			return market::Channel::bar_1w;
+		}
+		if ("bar_1mon" == v)
+		{
+			return market::Channel::bar_1mon;
+		}
 		return market::Channel::unknown;
 	}
 
@@ -504,7 +532,7 @@ bool CHQService::HandleScreen(net::_TyConnectionId id, const CRequest& req)
 			if (history.end() != historyIter)
 			{
 				candidate.m_completed_period_high = historyIter->second.m_high;
-				if (historyIter->second.m_average_volume && "tencent" == quote.m_source && 0 <= quote.m_volume)
+				if (historyIter->second.m_average_volume && 0 <= quote.m_volume)
 				{
 					candidate.m_volume_ratio = quote.m_volume / *historyIter->second.m_average_volume;
 				}
@@ -943,8 +971,8 @@ std::string CHQService::HealthJson() const
 	out << "{\"status\":\"" << ((realtime.m_healthy && history.m_healthy) ? "ok" : "degraded")
 		<< "\",\"python\":" << (((nullptr != m_python_runtime) && m_python_runtime->IsInitialized()) ? "true" : "false")
 		<< ",\"sqlite\":" << (m_engine.IsRecorderOpen() ? "true" : "false")
-		<< ",\"mootdx\":" << (realtime.m_healthy ? "true" : "false")
-		<< ",\"akshare\":" << (history.m_healthy ? "true" : "false") << "}";
+		<< ",\"realtime\":" << (realtime.m_healthy ? "true" : "false")
+		<< ",\"history\":" << (history.m_healthy ? "true" : "false") << "}";
 	return out.str();
 }
 
@@ -1268,7 +1296,7 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 	market::CSecurity security = ParseSecurity(strSecurity);
 	market::Channel channel = strChannel.empty() ? market::Channel::bar_1d : ParseChannel(strChannel);
 	if (security.m_code.empty() || market::Exchange::unknown == security.m_market ||
-		(market::Channel::bar_1d != channel && market::Channel::bar_1m != channel))
+		(!IsBarChannel(channel) && channel < market::Channel::intraday))
 	{
 		status = 400;
 		return R"({"error":"invalid info or bar channel"})";
@@ -1288,6 +1316,30 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 		return R"({"error":"invalid query time range"})";
 	}
 	market::CProviderStatus history{ true, "" };
+	if (market::Channel::intraday == channel)
+	{
+		auto points = m_engine.QueryIntraday(security, begin, effectiveEnd, history);
+		if (points.empty() && !history.m_healthy)
+		{
+			status = 503;
+			return R"({"error":"intraday provider is unavailable"})";
+		}
+		status = 200;
+		std::ostringstream data;
+		data << '[';
+		bool first = true;
+		for (const auto& point : points)
+		{
+			if (!first)
+			{
+				data << ',';
+			}
+			first = false;
+			data << "{\"time_ms\":" << point.m_time << ",\"price\":" << point.m_price << ",\"price_scale\":4,\"volume\":" << point.m_volume << ",\"source\":\"" << point.m_source << "\"}";
+		}
+		data << ']';
+		return data.str();
+	}
 	std::vector<market::CBar> values = m_engine.QueryBars(security, channel, begin, end, &history);
 	if (values.empty() && !history.m_healthy)
 	{
@@ -1311,6 +1363,7 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 		bFirst = false;
 		out << "{\"begin_time_ms\":" << bar.m_begin_time << ",\"open\":" << bar.m_open_price
 			<< ",\"high\":" << bar.m_high_price << ",\"low\":" << bar.m_low_price << ",\"close\":" << bar.m_close_price
+			<< ",\"source\":\"" << bar.m_source << "\",\"turnover\":" << (bar.m_hasTurnover ? std::to_string(bar.m_turnover) : "null")
 			<< ",\"volume\":" << bar.m_volume << ",\"price_scale\":" << bar.m_price_scale
 			<< ",\"completed\":" << (bar.m_completed ? "true" : "false")
 			<< ",\"end_time_ms\":" << bar.m_end_time << ",\"data_version\":\"" << bar.m_data_version << "\"}";

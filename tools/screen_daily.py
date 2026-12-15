@@ -61,7 +61,7 @@ def verify_archive(archive, files, snapshot, stamp):
     return sessions.pop()
 
 
-WINDOW_SCHEMA = """CREATE TABLE IF NOT EXISTS screen_window(
+WINDOW_SCHEMA = """CREATE TABLE IF NOT EXISTS hq_screen_window(
  session INTEGER NOT NULL, days INTEGER NOT NULL, symbol TEXT NOT NULL,
  exchange INTEGER NOT NULL, high6 INTEGER NOT NULL, volume5 INTEGER NOT NULL,
  PRIMARY KEY(session,days,symbol,exchange)) WITHOUT ROWID"""
@@ -71,8 +71,6 @@ def windows(stamp, key, history):
     # All prices and volumes come from the same unadjusted series.
     recent = list(reversed(history))
     volume5 = sum(row[2] for row in recent[:5]) if len(recent) >= 5 else 0
-    # Convert shares to lots after summation.
-    volume5 = (volume5 + 50) // 100
     highest = 0
     for days, (day, high, volume) in enumerate(recent, 1):
         if day >= stamp or min(high, volume) <= 0 or days > 60:
@@ -93,10 +91,10 @@ def refresh(target, inbox, today, calendar):
         return "Waiting for local archive " + path.name
     stat = path.stat()
     identity = (stamp, stat.st_ino, stat.st_size, stat.st_mtime_ns)
-    target.execute("CREATE TABLE IF NOT EXISTS screen_import(session INTEGER PRIMARY KEY, inode INTEGER, size INTEGER, modified INTEGER)")
-    if target.execute("SELECT * FROM screen_import WHERE session=?", (stamp,)).fetchone() == identity:
+    target.execute("CREATE TABLE IF NOT EXISTS hq_screen_import(session INTEGER PRIMARY KEY, inode INTEGER, size INTEGER, modified INTEGER)")
+    if target.execute("SELECT * FROM hq_screen_import WHERE session=?", (stamp,)).fetchone() == identity:
         return "Already imported " + path.name
-    entry = target.execute("SELECT cursor FROM sync_state WHERE dataset='market_snapshot_cn_v2'").fetchone()
+    entry = target.execute("SELECT cursor FROM sync_state WHERE dataset='market_snapshot_cn_v3'").fetchone()
     if not entry:
         return "Waiting for mainland snapshot"
     snapshot = json.loads(entry[0])
@@ -131,12 +129,12 @@ def refresh(target, inbox, today, calendar):
         if not count or path.stat().st_mtime_ns != stat.st_mtime_ns or path.stat().st_ino != stat.st_ino:
             raise ValueError("empty or changed archive")
         target.execute(WINDOW_SCHEMA)
-        target.execute("DELETE FROM screen_window WHERE session < ?", (stamp,))
+        target.execute("DELETE FROM hq_screen_window WHERE session < ?", (stamp,))
         # Preserve valid same-session symbols omitted from a replacement package.
-        target.execute("DELETE FROM screen_window WHERE session=? AND (symbol,exchange) IN "
+        target.execute("DELETE FROM hq_screen_window WHERE session=? AND (symbol,exchange) IN "
                        "(SELECT symbol,exchange FROM staged WHERE days=1)", (stamp,))
-        target.execute("INSERT INTO screen_window SELECT * FROM staged")
-        target.execute("INSERT OR REPLACE INTO screen_import VALUES(?,?,?,?)", identity)
+        target.execute("INSERT INTO hq_screen_window SELECT * FROM staged")
+        target.execute("INSERT OR REPLACE INTO hq_screen_import VALUES(?,?,?,?)", identity)
     return f"session={stamp} previous={previous} imported={count} skipped={len(keys)-count}"
 
 

@@ -1,14 +1,14 @@
 # HQMarket
 
 HQMarket 是独立的 C++20 行情数据服务。服务通过 CPython 3.12 嵌入
-MooTDX 和 AKShare，并以 TCP/Protobuf 提供实时订阅，以 HTTP 提供健康检查、
+MooTDX、AKShare、腾讯和新浪，并以 TCP/Protobuf 提供实时订阅，以 HTTP 提供健康检查、
 指标和历史查询。
 
 ## 端口与接口
 
 - TCP `9901`：`4-byte big-endian length + CRequest(RequestData)`。
 - HTTP `9902`：`/health`、`/metrics`、`/v1/instruments`、`/v1/quotes?instrument=600519.SSE`、`/v1/bars?instrument=600519.SSE`。
-- 通信协议：`request/request.proto`；具体行情消息定义位于 `quote/v1/market.proto`。
+- 通信协议：`request/request.proto`；具体行情消息定义位于 `request/v1/market.proto`。
 
 TCP 客户端认证后可通过 `CRequest.cmd` 发送 `auth`、`subscribe`、`unsubscribe`、`heartbeat`、`query_quote`、`query_bars`。
 响应及推送的具体 protobuf 由 `CData` 保存，序列化后映射到 `CRequest.ret["data_type"]`
@@ -18,8 +18,24 @@ TCP 客户端认证后可通过 `CRequest.cmd` 发送 `auth`、`subscribe`、`un
 快照，会在 ACK 后立即发送一条 `QUOTE`，之后持续推送实时数据。
 
 报价查询使用 `cmd=query_quote`，K 线查询使用 `cmd=query_bars`，参数通过 `CRequest.extra`
-传递。服务以相同 `request_id` 返回 `QueryResponse` 数据；K 线优先查 SQLite，无数据时
-回源 AKShare 并写入缓存库。
+传递。服务以相同的请求 ID 返回 `QueryResponse`。TCP 历史查询支持 `bar_1m` 和 `bar_1d`。
+
+## 行情源与调度
+
+`CHQEngine` 负责缓存、落库和日线确认。`CHQProviderManager` 负责订阅、扫描、批量补缺、历史查询、熔断和恢复探测。每个 `IHQProvider` 声明支持的市场和通道。Python 适配器只访问自己的上游。
+
+在 `ini/system.ini` 中按优先级填写逗号分隔的源名称，重启生效。交易所不受支持、初始化失败或配置禁用的源会跳过。可设置 `[HQProvider.akshare]` 下的 `enabled=0` 单独禁用该源。证券别名和行业目录目前依赖 AKShare。
+
+| 配置段 | 实时快照及盘口 quote | 分钟 bar_1m | 不复权日线 bar_1d |
+| --- | --- | --- | --- |
+| HQRoute.AShare | mootdx,tencent | akshare,sina,tencent | akshare,tencent |
+| HQRoute.HK | akshare,tencent | akshare | akshare,tencent |
+
+- 实时请求把缺失的标的交给下一家。历史请求在异常或空结果时继续尝试下一家。分钟线优先保留主源的交易日，更早的日期可向后续源查询。不同源可能单列集合竞价，同日不逐点拼接上游响应。返回范围不保证覆盖所有交易分钟。
+- `[HQProvider]` 默认 `failures=2`、`cooldown_seconds=30`。连续错误按源、交易所、通道隔离，冷却后允许单次探测。每条路由最多 4 个在途请求。`/metrics` 的 `hqmarket_provider_requests_total`、`hqmarket_provider_errors_total` 和 `hqmarket_provider_circuit_open` 可核对切换过程。`/health` 返回 `realtime` 和 `history` 状态。
+- HTTP 查询示例为 `/v1/bars?instrument=000006.SZSE&channel=intraday&begin_time_ms=1797292800000&end_time_ms=1797325200000`。分时优先使用分钟线收盘价和成交量。无分钟线时按 `intraday=mootdx` 查询沪深最近 10 个自然日内的完整 240 点交易日，按上午和下午交易时段标注时间。分时点只返回时间、价格、精度、成交量和来源。
+- HTTP 支持 `bar_5m`、`bar_15m`、`bar_30m`、`bar_60m`、`bar_1w` 和 `bar_1mon`。按查询范围内可用的分钟或日线聚合，首尾周期可能不完整。聚合结果不标为已确认收线。
+- 时间以 Unix 毫秒表示。A 股成交量以股计，价格精度为 4，成交额以分计。HTTP K 线的 `turnover` 缺失时为 `null`。新库使用 `hq_bar`、`hq_screen_window` 和 `hq_screen_import`，不读旧表或迁移旧数据。发布时需同步服务、Python 脚本、INI 和 tools 目录。
 
 ## 运行
 
@@ -148,7 +164,7 @@ HQMarket 在 MySQL 表初始化后、行情缓存加载前执行启动补录。�
 有限价的证券使用最近一日已入库的参考昨收和上下限验证固定比例，只有按 0.01 元价格单位唯一复算成功才采用该比例。
 无法确认限价规则时，生成行的限价状态填写 `unknown`。如果有新证券或当日规则变动，可传入 `--rules` 指定目标日有效证券的规则覆盖文件，
 格式参见 `tools/security_examples/security_daily_status_template.csv`。
-自动脚本复用现有 MooTDX 适配器的腾讯行情后备接入，只有交易所时间属于当天且参考昨收有效的报价才参与计算。
+自动脚本直接使用腾讯行情适配器，只有交易所时间属于当天且参考昨收有效的报价才参与计算。
 日期文件中的交易状态由人工维护，录入 `normal`、`halted` 或 `unknown`。
 
 在对应行情服务器原项目目录安装 `tools/systemd` 下的两个单元，确认 `/usr/bin/python3` 可以导入
@@ -175,7 +191,7 @@ HQMarket 刷新目录缓存后，在下一轮全市场扫描使用新配置。�
 
 ## 智能选股数据
 
-`MARKET_STOCK_SCREEN_QUERY` 使用当日沪深 A 股市场快照和 SQLite 中已有的不复权日线。突破比较最新成交价与前 N 个已完成交易日的最高价，N 支持 1 到 60。可用时，成交量比值为当日累计成交量除以前五个交易日的平均全天成交量，按快照与日线来源的成交量单位匹配，仅对已支持的来源组合返回该值。
+`MARKET_STOCK_SCREEN_QUERY` 使用当日沪深 A 股市场快照和 SQLite 中已有的不复权日线。突破比较最新成交价与前 N 个已完成交易日的最高价，N 支持 1 到 60。可用时，成交量比值为当日累计成交量除以前五个交易日的平均全天成交量，快照与日线均以股为单位。
 
 接口返回快照时间、扫描范围数量、数据不足数量和命中总数，最多展示 200 只。日线缺失时计入数据不足，查询过程中不向提供商逐只回源。新数据库需要先积累或批量导入对应日线才能达到全市场覆盖。
 
@@ -185,4 +201,4 @@ HQMarket 刷新目录缓存后，在下一轮全市场扫描使用新配置。�
 
 将 tools/systemd 下的两个单元安装到 /etc/systemd/system，执行 `systemctl daemon-reload` 和 `systemctl enable --now hqmarket-screen-daily.timer`。任务每五分钟检查一次，网络隔离，无下载。缺包或无当日快照时等待。用 `journalctl -u hqmarket-screen-daily.service -n 20` 查看导入数量、跳过数量或报错。
 
-包内需含 sh000001.day、sz399001.day 和按交易所前缀命名的个股 .day 文件。两指数的上一交易日须一致，收盘价须与当日快照昨收相符。仅取上一交易日有成交的股票，排除当日及未来记录，最多取 60 个交易记录。五日成交量合计从股转换为手。有效窗口在同一事务中写入 screen_window，同日换包仅替换有效标的，未变更的包跳过。查询按快照交易日读取，优先使用匹配窗口，缺失时仍可使用原有已收线日线。此工具不写策略日线。
+包内需含 sh000001.day、sz399001.day 和按交易所前缀命名的个股 .day 文件。两指数的上一交易日须一致，收盘价须与当日快照昨收相符。仅取上一交易日有成交的股票，排除当日及未来记录，最多取 60 个交易记录。五日成交量合计保留股数。有效窗口在同一事务中写入 hq_screen_window，同日换包仅替换有效标的，未变更的包跳过。查询按快照交易日读取，优先使用匹配窗口，缺失时仍可使用原有已收线日线。此工具不写策略日线。

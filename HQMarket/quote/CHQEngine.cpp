@@ -1,5 +1,6 @@
 #include "CHQEngine.h"
 #include "DailyClose.h"
+#include "BarAggregation.h"
 #include "../common/datetime.h"
 #include "../database/IDataBase.h"
 #include "../common/utility.h"
@@ -33,7 +34,7 @@ namespace
 				   bar.m_adjustment == "none" && bar.m_volume > 0 && bar.m_low_price > 0 &&
 				   bar.m_low_price <= bar.m_open_price && bar.m_open_price <= bar.m_high_price &&
 				   bar.m_low_price <= bar.m_close_price && bar.m_close_price <= bar.m_high_price &&
-				   (bar.m_source == "akshare" || bar.m_source == "tencent");
+				   !bar.m_source.empty();
 		};
 		for (std::size_t i = 1; i < fresh.size(); ++i)
 		{
@@ -536,7 +537,7 @@ std::string CHQEngine::MarketMetrics() const
 			}
 		}
 	}
-	out << m_mootdx.Metrics();
+	out << m_providers.Metrics();
 	std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::system_clock::now().time_since_epoch())
 						   .count();
@@ -565,7 +566,7 @@ bool CHQEngine::Initialize(const std::filesystem::path& root, const std::filesys
 	{
 		return false;
 	}
-	m_mootdx.SetQuoteHandler([this](market::CQuote&& quote)
+	m_providers.SetQuoteHandler([this](market::CQuote&& quote)
 	{
 		market::CSecurity security = quote.m_security;
 		std::uint64_t sequence = m_cache.Update(std::move(quote));
@@ -579,18 +580,17 @@ bool CHQEngine::Initialize(const std::filesystem::path& root, const std::filesys
 			m_quote_handler(*cached, sequence);
 		}
 	});
-	m_mootdx.SetDepthHandler([this](market::CDepth&& depth)
+	m_providers.SetDepthHandler([this](market::CDepth&& depth)
 	{
 		if (m_depth_handler)
 		{
 			m_depth_handler(std::move(depth));
 		}
 	});
-	if (!m_mootdx.Initialize())
+	if (!m_providers.Initialize())
 	{
 		return false;
 	}
-	m_akshare.Initialize();
 	{
 		std::lock_guard<std::mutex> lock(m_security_sync_mutex);
 		m_market_root = root;
@@ -895,7 +895,7 @@ bool CHQEngine::PublishSecurityCache(std::unique_ptr<CSecurityCache> cache, bool
 	{
 		positions.emplace(cache->m_security_infos[index].m_security, index);
 	}
-	m_akshare.PopulateSecurityAliases(cache->m_security_infos);
+	m_providers.PopulateSecurityAliases(cache->m_security_infos);
 	for (auto& [code, members] : cache->m_members)
 	{
 		for (auto& member : members)
@@ -937,7 +937,7 @@ void CHQEngine::ConfigureMarketScan(const std::filesystem::path& root)
 		return left.m_market != right.m_market ? left.m_market < right.m_market : left.m_code < right.m_code;
 	});
 	securities.erase(std::unique(securities.begin(), securities.end()), securities.end());
-	m_mootdx.ConfigureScan(std::move(securities), root / "ini" / "market_sessions.txt", [this, cacheDate, securityInfos = std::move(securityInfos), referenceRoot = root / "ini"](bool hongKong, std::size_t expected, std::int64_t started, std::int64_t finished, std::vector<market::CQuote>&& quotes)
+	m_providers.ConfigureScan(std::move(securities), root / "ini" / "market_sessions.txt", [this, cacheDate, securityInfos = std::move(securityInfos), referenceRoot = root / "ini"](bool hongKong, std::size_t expected, std::int64_t started, std::int64_t finished, std::vector<market::CQuote>&& quotes)
 	{
 		if (quotes.empty() ||
 			cacheDate != datetime::GetDateTime(std::chrono::sys_time<std::chrono::milliseconds>{ std::chrono::milliseconds{ started } }, datetime::precision::year_day) ||
@@ -1067,14 +1067,13 @@ void CHQEngine::Stop()
 	}
 	std::lock_guard<std::mutex> syncLock(m_security_sync_mutex);
 	m_security_sync_running = false;
-	m_mootdx.Stop();
+	std::unique_lock<std::shared_mutex> historyLock(m_history_lifetime_mutex);
+	m_providers.Stop();
 	{
 		std::unique_lock<std::shared_mutex> lock(m_security_cache_mutex);
 		m_security_cache.reset();
 		m_industry_prices.clear();
 	}
-	std::lock_guard<std::mutex> fetchLock(m_history_fetch_mutex);
-	m_akshare.Stop();
 	std::lock_guard<std::mutex> lock(m_history_mutex);
 	m_history_refreshes.clear();
 	m_recorder.Close();
@@ -1082,12 +1081,12 @@ void CHQEngine::Stop()
 
 bool CHQEngine::Subscribe(const std::vector<market::CChannelInfo>& infos)
 {
-	return m_mootdx.Subscribe(infos);
+	return m_providers.Subscribe(infos);
 }
 
 bool CHQEngine::Unsubscribe(const std::vector<market::CChannelInfo>& infos)
 {
-	return m_mootdx.Unsubscribe(infos);
+	return m_providers.Unsubscribe(infos);
 }
 
 std::optional<market::CQuote> CHQEngine::QueryQuote(const market::CSecurity& security, std::uint64_t* sequence) const
@@ -1119,9 +1118,32 @@ std::optional<market::CQuote> CHQEngine::QueryDisplayQuote(const market::CSecuri
 	return std::nullopt;
 }
 
+std::vector<market::CIntradayPoint> CHQEngine::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
+{
+	auto bars = QueryBars(security, market::Channel::bar_1m, begin, end, &status);
+	if (bars.empty())
+	{
+		std::shared_lock<std::shared_mutex> lock(m_history_lifetime_mutex);
+		return m_providers.QueryIntraday(security, begin, end, status);
+	}
+	std::vector<market::CIntradayPoint> points;
+	points.reserve(bars.size());
+	for (auto& bar : bars)
+	{
+		points.push_back({ bar.m_begin_time, bar.m_close_price, bar.m_volume, std::move(bar.m_source) });
+	}
+	return points;
+}
+
 std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime, market::CProviderStatus* queryStatus)
 {
 
+	if (0 < market::MinutePeriod(channel) || market::Channel::bar_1w == channel || market::Channel::bar_1mon == channel)
+	{
+		market::Channel base = 0 < market::MinutePeriod(channel) ? market::Channel::bar_1m : market::Channel::bar_1d;
+		return market::AggregateBars(QueryBars(security, base, nBeginTime, nEndTime, queryStatus), channel);
+	}
+	std::shared_lock<std::shared_mutex> historyLock(m_history_lifetime_mutex);
 	std::string key = security.String() + ":" + std::to_string(static_cast<int>(channel)) + ":" +
 					  std::to_string(nBeginTime) + ":" + std::to_string(nEndTime);
 	if (0 == nEndTime)
@@ -1140,13 +1162,13 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 	{
 		return m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
 	}
-	std::lock_guard<std::mutex> fetchLock(m_history_fetch_mutex);
+	std::lock_guard<std::mutex> fetchLock(m_history_locks[std::hash<std::string>{}(security.String()) % m_history_locks.size()]);
 	std::vector<market::CBar> bars = m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
 	if (isFresh())
 	{
 		return bars;
 	}
-	std::vector<market::CBar> providerBars = m_akshare.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus);
+	std::vector<market::CBar> providerBars = m_providers.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus);
 	if (!providerBars.empty())
 	{
 		if (channel == market::Channel::bar_1d &&
@@ -1194,6 +1216,7 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			if (!bar.m_hasTurnover && mergedBars.end() != mIter)
 			{
 				bar.m_turnover = mIter->second.m_turnover;
+				bar.m_hasTurnover = mIter->second.m_hasTurnover;
 			}
 			mergedBars.insert_or_assign(bar.m_begin_time, bar);
 		}
@@ -1201,26 +1224,24 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 		{
 			CLogger::Write(Level::Error, "history", "Failed to persist bars for ", security.String());
 		}
-		else
+		// A second independent fetch is needed to confirm prior mainland sessions.
+		else if (market::Channel::bar_1d != channel || 1 == providerBars.size() ||
+				 (market::Exchange::sse != security.m_market && market::Exchange::szse != security.m_market) ||
+				 std::all_of(providerBars.begin(), providerBars.end() - 1, [](const market::CBar& bar)
 		{
-			bool primary = true;
-			for (const market::CBar& bar : providerBars)
+			return bar.m_completed;
+		}))
+		{
+			std::lock_guard<std::mutex> lock(m_history_mutex);
+			if (1024 <= m_history_refreshes.size())
 			{
-				primary = primary && ("akshare" == bar.m_source);
+				m_history_refreshes.clear();
 			}
-			if (primary)
-			{
-				std::lock_guard<std::mutex> lock(m_history_mutex);
-				if (1024 <= m_history_refreshes.size())
-				{
-					m_history_refreshes.clear();
-				}
-				std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-					std::chrono::system_clock::now().time_since_epoch())
-										 .count();
-				std::chrono::seconds ttl = nEndTime < nowMs - 86400000 ? std::chrono::seconds(300) : std::chrono::seconds(5);
-				m_history_refreshes.insert_or_assign(std::move(key), std::chrono::steady_clock::now() + ttl);
-			}
+			std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::system_clock::now().time_since_epoch())
+									 .count();
+			std::chrono::seconds ttl = nEndTime < nowMs - 86400000 ? std::chrono::seconds(300) : std::chrono::seconds(5);
+			m_history_refreshes.insert_or_assign(std::move(key), std::chrono::steady_clock::now() + ttl);
 		}
 		bars.clear();
 		bars.reserve(mergedBars.size());
@@ -1292,7 +1313,7 @@ void CHQEngine::RefreshIndustryPrices()
 		}
 	}
 	std::unordered_map<std::string, market::CSector> prices;
-	for (auto& sector : m_akshare.QuerySectors(market::SectorType::industry))
+	for (auto& sector : m_providers.QuerySectors(market::SectorType::industry))
 	{
 		std::string code = sector.m_code;
 		prices.emplace(std::move(code), std::move(sector));
@@ -1326,12 +1347,12 @@ market::CSector CHQEngine::PriceSector(market::CSector sector) const
 
 market::CProviderStatus CHQEngine::RealtimeStatus() const
 {
-	return m_mootdx.GetStatus();
+	return m_providers.GetStatus();
 }
 
 market::CProviderStatus CHQEngine::HistoryStatus() const
 {
-	return m_akshare.GetStatus();
+	return m_providers.HistoryStatus();
 }
 
 bool CHQEngine::IsRecorderOpen() const

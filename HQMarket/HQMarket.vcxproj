@@ -83,7 +83,8 @@
     <ClCompile Include="network\CNetPool.cpp" />
     <ClCompile Include="network\CNetTools.cpp" />
     <ClCompile Include="network\common_net.cpp" />
-    <ClCompile Include="provider\CMooTdxProvider.cpp" />
+    <ClCompile Include="provider\CHQProviderManager.cpp" />
+    <ClCompile Include="provider\CPythonHQProvider.cpp" />
     <ClCompile Include="provider\CAkShareProvider.cpp" />
     <ClCompile Include="python\CPythonRuntime.cpp" />
     <ClCompile Include="system\CBootLoader.cpp" />
@@ -116,7 +117,8 @@
     <ClInclude Include="quote\CHQEngine.h" />
     <ClInclude Include="quote\CHQCache.h" />
     <ClInclude Include="system\CSubscriptionMgr.h" />
-    <ClInclude Include="quote\IMarketProvider.h" />
+    <ClInclude Include="quote\BarAggregation.h" />
+    <ClInclude Include="quote\IHQProvider.h" />
     <ClInclude Include="quote\MarketTypes.h" />
     <ClInclude Include="request\v1\market.pb.h" />
     <ClInclude Include="network\CFrameBuffer.h" />
@@ -127,6 +129,11 @@
     <ClInclude Include="network\CNetRouter.h" />
     <ClInclude Include="network\CNetTools.h" />
     <ClInclude Include="network\common_net.h" />
+    <ClInclude Include="provider\CHQProviderManager.h" />
+    <ClInclude Include="provider\PythonValues.h" />
+    <ClInclude Include="provider\CPythonHQProvider.h" />
+    <ClInclude Include="provider\CTencentProvider.h" />
+    <ClInclude Include="provider\CSinaProvider.h" />
     <ClInclude Include="provider\CMooTdxProvider.h" />
     <ClInclude Include="provider\CAkShareProvider.h" />
     <ClInclude Include="python\CPythonRuntime.h" />

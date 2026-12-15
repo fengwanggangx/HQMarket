@@ -21,7 +21,7 @@ def replay(root, date):
     db = sqlite3.connect((root / "data/hqmarket.db").as_uri() + "?mode=ro", uri=True)
     groups = {}
     for code, market, start, close, scale in db.execute("""
-        SELECT symbol,exchange,begin_time,close,price_scale FROM bar
+        SELECT symbol,exchange,begin_time,close,price_scale FROM hq_bar
         WHERE channel=5 AND exchange IN (1,2) AND adjustment='none'
         AND completed=1 AND data_version='1' AND basis_version='cn-none-calendar-v1'
         AND end_time=begin_time+25200000 AND close>0 AND price_scale BETWEEN 0 AND 6

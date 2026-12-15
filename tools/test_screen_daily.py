@@ -22,7 +22,7 @@ class DailyTests(unittest.TestCase):
                        for d in (20261207, 20261208, 20261209, 20261210, 20261211, 20261214))
         history = archive_history(raw, self.stamp, 20261211, self.calendar)
         self.assertEqual(len(history), 5)
-        self.assertEqual(list(windows(self.stamp, self.key, history))[-1][-2:], (1230000, 500))
+        self.assertEqual(list(windows(self.stamp, self.key, history))[-1][-2:], (1230000, 50000))
         for invalid in (raw[:-1], raw[:32], raw + raw):
             with self.assertRaises(ValueError):
                 archive_history(invalid, self.stamp, 20261211, self.calendar)
@@ -73,7 +73,7 @@ class DailyTests(unittest.TestCase):
                   for code, ex in (("000001", 1), ("399001", 2))]
         snapshot = [None]*3 + [stamp, [["000001", 2, 1]], quotes]
         db.execute("CREATE TABLE sync_state(dataset,cursor)")
-        db.execute("INSERT INTO sync_state VALUES('market_snapshot_cn_v2',?)", (json.dumps(snapshot),))
+        db.execute("INSERT INTO sync_state VALUES('market_snapshot_cn_v3',?)", (json.dumps(snapshot),))
         db.commit()
 
         def package(days, close=120):
@@ -99,14 +99,14 @@ class DailyTests(unittest.TestCase):
             package(days, close)
             with self.assertRaises(ValueError):
                 run()
-        db.execute("CREATE TRIGGER fail BEFORE INSERT ON screen_window BEGIN SELECT RAISE(ABORT,'fail'); END")
+        db.execute("CREATE TRIGGER fail BEFORE INSERT ON hq_screen_window BEGIN SELECT RAISE(ABORT,'fail'); END")
         package([11])
         with self.assertRaises(sqlite3.IntegrityError):
             run()
-        self.assertEqual(db.execute("SELECT count(*) FROM screen_window").fetchone(), (2,))
+        self.assertEqual(db.execute("SELECT count(*) FROM hq_screen_window").fetchone(), (2,))
         db.execute("DROP TRIGGER fail")
         run()
-        self.assertEqual(db.execute("SELECT days,volume5 FROM screen_window").fetchall(), [(1, 0)])
+        self.assertEqual(db.execute("SELECT days,volume5 FROM hq_screen_window").fetchall(), [(1, 0)])
 
 
 if __name__ == "__main__":
