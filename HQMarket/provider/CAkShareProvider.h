@@ -15,7 +15,7 @@ namespace provider
 		{
 			bool hk = market::Exchange::hkex == exchange;
 			bool quote = market::Channel::quote == channel || market::Channel::depth == channel;
-			return (hk && quote) || market::Channel::bar_1d == channel || market::Channel::bar_1m == channel;
+			return (hk && (quote || market::Channel::intraday == channel)) || market::Channel::bar_1d == channel || market::Channel::bar_1m == channel;
 		}
 		std::vector<market::CSecurityInfo> QuerySecurityInfos() const;
 		bool RefreshSecurityInfos(bool marketScanEnabled = false);

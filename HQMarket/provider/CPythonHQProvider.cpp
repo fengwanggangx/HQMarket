@@ -340,7 +340,7 @@ namespace provider
 				std::int64_t volume = Fixed(row, "volume", 0);
 				if (time >= begin && time <= end && price > 0 && volume >= 0)
 				{
-					points.push_back({ time, price, volume, Name() });
+					points.push_back({ time, price, volume, Name(), Fixed(row, "turnover", 2) });
 				}
 			}
 			status = { points.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };

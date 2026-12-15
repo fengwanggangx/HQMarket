@@ -168,6 +168,7 @@ namespace market
 		std::int64_t m_price{ 0 };
 		std::int64_t m_volume{ 0 };
 		std::string m_source;
+		std::int64_t m_turnover{ 0 };
 	};
 
 	// 一个时间周期内的K线数据。

@@ -314,6 +314,11 @@ class AkShareProvider:
             raise
         return []
 
+    def intraday(self, symbol, start, end, exchange):
+        rows = self.minute_bars(symbol, start, end, exchange=exchange)
+        points = {row["date"]: {**row, "price": row["close"]} for row in rows}
+        return [points[key] for key in sorted(points)]
+
     def minute_bars(self, symbol: str, start: str, end: str, adjustment: str = "", exchange: str = "") -> list[dict]:
         is_index = (exchange == "SSE" and symbol.startswith("000")) or (exchange == "SZSE" and symbol.startswith("399"))
         if exchange == "HKEX" or is_index:

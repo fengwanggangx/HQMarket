@@ -15,7 +15,7 @@ namespace provider
 		{
 			bool hk = market::Exchange::hkex == exchange;
 			bool quote = market::Channel::quote == channel || market::Channel::depth == channel;
-			return quote || market::Channel::bar_1d == channel || (!hk && market::Channel::bar_1m == channel);
+			return (hk && market::Channel::intraday == channel) || quote || market::Channel::bar_1d == channel || (!hk && market::Channel::bar_1m == channel);
 		}
 	};
 } // namespace provider

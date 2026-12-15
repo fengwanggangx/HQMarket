@@ -154,8 +154,13 @@ namespace provider
 	{
 	}
 
-	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
+	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status, int days)
 	{
+		if (market::Exchange::hkex == security.m_market && 6 == days)
+		{
+			status = { true, "tencent" };
+			return { { end, 776500, 42, "tencent", 326130 } };
+		}
 		return {};
 	}
 

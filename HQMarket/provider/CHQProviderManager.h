@@ -26,7 +26,7 @@ namespace provider
 		bool Initialize();
 		bool Subscribe(const std::vector<market::CChannelInfo>& subscriptions);
 		bool Unsubscribe(const std::vector<market::CChannelInfo>& subscriptions);
-		std::vector<market::CIntradayPoint> QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status);
+		std::vector<market::CIntradayPoint> QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status, int days = 0);
 		std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status, std::int64_t tradedAt);
 		market::CProviderStatus HistoryStatus() const;
 		std::vector<market::CSector> QuerySectors(market::SectorType type);

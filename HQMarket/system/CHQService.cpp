@@ -736,7 +736,7 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 
 	market::CSecurity security = ParseSecurity(req.GetExtraData("security"));
 	market::Channel channel = _TyRequest::MARKET_QUOTE_QUERY == type ? market::Channel::quote : ParseChannel(req.GetExtraData("channel"));
-	if (!security.IsValid() || ((market::Channel::quote != channel) && (market::Channel::bar_1m != channel) && (market::Channel::bar_1d != channel)))
+	if (!security.IsValid() || ((market::Channel::quote != channel) && (market::Channel::bar_1m != channel) && (market::Channel::bar_1d != channel) && (market::Channel::intraday != channel)))
 	{
 		SendError(id, req, 1003, "invalid security or unsupported query channel");
 		return false;
@@ -775,6 +775,37 @@ bool CHQService::HandleQuery(net::_TyConnectionId id, const CRequest& req)
 			return false;
 		}
 		market::CProviderStatus history{ true, "" };
+		if (market::Channel::intraday == channel)
+		{
+			std::int64_t days = 0;
+			std::string requested = req.GetExtraData("trading_days");
+			if (!requested.empty() && (!ParseMilliseconds(requested, days) || days < 1 || days > 10))
+			{
+				SendError(id, req, 1004, "invalid intraday trading days");
+				return false;
+			}
+			auto points = m_engine.QueryIntraday(security, begin, effectiveEnd, history, static_cast<int>(days));
+			if (points.empty() && !history.m_healthy)
+			{
+				SendError(id, req, StorageUnavailable, "intraday provider is unavailable");
+				return false;
+			}
+			pResult->set_found(!points.empty());
+			for (const auto& point : points)
+			{
+				wire::BarData* row = pResult->add_bars();
+				row->set_channel(pResult->channel());
+				row->set_begin_time_ms(point.m_time);
+				row->set_close_price(point.m_price);
+				row->set_price_scale(4);
+				row->set_volume(point.m_volume);
+				row->set_turnover(point.m_turnover);
+				row->set_source(point.m_source);
+			}
+			response.SetType(type);
+			SetData(response, result, requestId);
+			return SendResponse(id, response);
+		}
 		std::vector<market::CBar> bars = m_engine.QueryBars(security, channel, begin, end, &history);
 		if (bars.empty() && !history.m_healthy)
 		{

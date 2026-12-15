@@ -36,6 +36,16 @@ def minute(*args):
         return [dict(date="2026-12-15 15:00:00", close=8.05)]
     return [dict(daily()[0], date="2026-12-15 15:00:00")]
 
+def primary(self, symbol, start, end, exchange):
+    if symbol == "00700":
+        raise TimeoutError("fixture")
+    return [dict(date="2026-12-15 15:30:00", price=77.65, volume=77, turnover=5979.05)]
+
+def backup(self, symbol, start, end, exchange):
+    return [dict(date=day + " 15:30:00", price=78, volume=80) for day in ["2026-12-14", "2026-12-15"]]
+
+TencentProvider.intraday = primary
+AkShareProvider.intraday = backup
 SinaProvider.minute_bars = empty
 AkShareProvider.minute_bars = minute
 TencentProvider.minute_bars = empty
@@ -75,5 +85,11 @@ int main()
 	security = { "00700", market::Exchange::hkex };
 	bars = manager.QueryBars(security, market::Channel::bar_1d, begin, end, &status, 0);
 	Check(bars.empty() && market::HQResult::Timeout == status.m_result && !status.m_healthy, "empty masked timeout");
+	auto points = manager.QueryIntraday(security, begin, end, status, 1);
+	Check(1 == points.size() && "akshare" == points.front().m_source && status.m_healthy, "HK failover");
+	security = { "00002", market::Exchange::hkex };
+	points = manager.QueryIntraday(security, begin - 86400000, end, status, 2);
+	Check(2 == points.size() && "akshare" == points.front().m_source && "tencent" == points.back().m_source, "HK prefix only");
+	Check(776500 == points.back().m_price && 597905 == points.back().m_turnover, "HK point scale");
 	std::cout << "Provider tests passed\n";
 }

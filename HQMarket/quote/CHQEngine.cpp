@@ -1118,8 +1118,14 @@ std::optional<market::CQuote> CHQEngine::QueryDisplayQuote(const market::CSecuri
 	return std::nullopt;
 }
 
-std::vector<market::CIntradayPoint> CHQEngine::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
+std::vector<market::CIntradayPoint> CHQEngine::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status, int days)
 {
+	if (market::Exchange::hkex == security.m_market)
+	{
+		std::shared_lock<std::shared_mutex> lock(m_history_lifetime_mutex);
+		std::lock_guard<std::mutex> fetchLock(m_history_locks[std::hash<std::string>{}(security.String()) % m_history_locks.size()]);
+		return m_providers.QueryIntraday(security, begin, end, status, days);
+	}
 	auto bars = QueryBars(security, market::Channel::bar_1m, begin, end, &status);
 	if (bars.empty())
 	{
@@ -1130,7 +1136,7 @@ std::vector<market::CIntradayPoint> CHQEngine::QueryIntraday(const market::CSecu
 	points.reserve(bars.size());
 	for (auto& bar : bars)
 	{
-		points.push_back({ bar.m_begin_time, bar.m_close_price, bar.m_volume, std::move(bar.m_source) });
+		points.push_back({ bar.m_begin_time, bar.m_close_price, bar.m_volume, std::move(bar.m_source), bar.m_turnover });
 	}
 	return points;
 }

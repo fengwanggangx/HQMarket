@@ -34,7 +34,8 @@ def _tencent_code(symbol: str, exchange: str = "") -> str:
 
 def _tencent_json(path: str, parameters: dict[str, str]) -> dict:
     request = Request(
-        "https://ifzq.gtimg.cn" + path + "?" + urlencode(parameters, safe=","),
+        ("https://web.ifzq.gtimg.cn" if path == "/appstock/app/day/query" else "https://ifzq.gtimg.cn")
+        + path + "?" + urlencode(parameters, safe=","),
         headers={"Referer": "https://gu.qq.com/", "User-Agent": "Mozilla/5.0"},
     )
     for attempt in range(2):
@@ -81,6 +82,59 @@ def _tencent_daily_bars(symbol: str, start: str, end: str, exchange: str = "") -
 class TencentProvider:
     def __init__(self):
         self._tencent_tls = None
+        self._sessions = {}
+
+    @staticmethod
+    def _hk_sessions(code):
+        result = _tencent_json("/appstock/app/day/query", {"code": code})
+        if result.get("code") not in (0, "0"):
+            raise ValueError("Tencent HK intraday request failed")
+        sessions = result["data"][code]["data"]
+        if not isinstance(sessions, list):
+            raise ValueError("invalid Tencent HK sessions")
+        days = {}
+        for session in sessions:
+            day = datetime.strptime(session["date"], "%Y%m%d").date().isoformat()
+            rows = {}
+            for line in session["data"]:
+                stamp, price, volume, amount, *_ = line.split()
+                if len(stamp) != 4 or not stamp.isdigit() or int(stamp[2:]) >= 60:
+                    raise ValueError("invalid HK timestamp")
+                if "0930" <= stamp <= "1200" or "1300" <= stamp <= "1600":
+                    rows[stamp] = float(price), int(volume), float(amount)
+            previous_volume = previous_amount = 0
+            points = []
+            for stamp, (price, volume, amount) in sorted(rows.items()):
+                if not math.isfinite(price) or price < 0 or not math.isfinite(amount) or volume < previous_volume or amount < previous_amount:
+                    raise ValueError("invalid Tencent HK price or cumulative totals")
+                if price == 0 and volume == 0:
+                    continue
+                if price == 0:
+                    raise ValueError("missing HK trade price")
+                points.append({"date": f"{day} {stamp[:2]}:{stamp[2:]}:00", "price": price,
+                               "volume": volume - previous_volume, "turnover": amount - previous_amount})
+                previous_volume, previous_amount = volume, amount
+            if points:
+                days[day] = points
+        return days
+
+    def intraday(self, symbol, start, end, exchange):
+        if exchange != "HKEX":
+            raise ValueError("expected HKEX")
+        code = _tencent_code(symbol, exchange)
+        # Keep whole sessions across the rolling five-day window.
+        expires, days = self._sessions.get(code, (0, {}))
+        if time.monotonic() >= expires:
+            page = self._hk_sessions(code)
+            if not page:
+                return []
+            # A disjoint page cannot prove that the cached days are consecutive.
+            merged = {**days, **page} if days.keys() & page.keys() else page
+            days = {day: merged[day] for day in sorted(merged)[-10:]}
+            if len(self._sessions) >= 128 and code not in self._sessions:
+                self._sessions.pop(next(iter(self._sessions)))
+            self._sessions[code] = time.monotonic() + 15, days
+        return [row for points in days.values() for row in points if start <= row["date"] <= end]
 
     def daily_bars(self, symbol, start, end, adjustment, exchange):
         return _tencent_daily_bars(symbol, start, end, exchange)

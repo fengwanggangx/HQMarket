@@ -17,6 +17,33 @@ class ProviderTests(unittest.TestCase):
     start = "2026-12-15 09:30:00"
     end = "2026-12-15 15:00:00"
 
+    def test_hk_intraday_cache_and_incremental_volume(self):
+        provider = tencent_provider.TencentProvider()
+
+        def page(last):
+            days = [{"date": f"202612{d:02}", "data": [
+                "0930 78 10 780", "1200 78 12 936", "1300 78 12 936", "1600 77.65 20 1557.2",
+            ]} for d in range(last, last - 5, -1)]
+            return {"code": 0, "data": {"hk00002": {"data": days}}}
+
+        with patch.object(tencent_provider, "_tencent_json", side_effect=[page(14), page(15)]) as fetch:
+            rows = provider.intraday("00002", "2026-12-01", "2026-12-16", "HKEX")
+            self.assertEqual(len(rows), 20)
+            self.assertEqual([r["volume"] for r in rows[-4:]], [10, 2, 0, 8])
+            self.assertAlmostEqual(rows[-1]["turnover"], 621.2)
+            self.assertEqual(provider.intraday("00002", "2026-12-14 16:00:00", "2026-12-15", "HKEX"), rows[-1:])
+            fetch.assert_called_once_with("/appstock/app/day/query", {"code": "hk00002"})
+            with patch.object(tencent_provider.time, "monotonic", return_value=float("inf")):
+                rows = provider.intraday("00002", "2026-12-01", "2026-12-16", "HKEX")
+            self.assertEqual(len(rows), 24)
+            self.assertEqual(rows[-1]["date"], "2026-12-15 16:00:00")
+
+    def test_hk_reject_decreasing_totals(self):
+        data = [{"date": "20261215", "data": ["0930 78 10 780", "0931 78 9 702"]}]
+        with patch.object(tencent_provider, "_tencent_json", return_value={"code": 0, "data": {"hk00002": {"data": data}}}):
+            with self.assertRaises(ValueError):
+                tencent_provider.TencentProvider().intraday("00002", self.start, self.end, "HKEX")
+
     def test_debug_release_match(self):
         for module in (akshare_provider, mootdx_provider, tencent_provider, sina_provider):
             filename = Path(module.__file__).name

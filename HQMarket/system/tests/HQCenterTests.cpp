@@ -418,6 +418,18 @@ public:
 		center.OnRequest(Request(1, _TyRequest::MARKET_QUOTE_QUERY, 40));
 		Check(1 == state.m_sent.size() && 40 == state.m_sent.back().second.GetId() && state.m_sent.back().second.GetData().query_response().found(), "query response uses cache and original request id");
 		state.m_sent.clear();
+		CRequest intraday = Request(1, _TyRequest::MARKET_BARS_QUERY, 140);
+		intraday.SetExtraData("security", "00002.HKEX");
+		intraday.SetExtraData("channel", "intraday");
+		intraday.SetExtraData("trading_days", "6");
+		intraday.SetExtraData("begin_time_ms", "1797292800000");
+		intraday.SetExtraData("end_time_ms", "1797321600000");
+		center.OnRequest(intraday);
+		Check(1 == state.m_sent.size() && 140 == state.m_sent.front().second.GetId(), "HK intraday reply id");
+		hqmarket::market::v1::QueryResponse decoded;
+		Check(decoded.ParseFromString(state.m_sent.front().second.GetData().query_response().SerializeAsString()), "HK intraday wire roundtrip");
+		Check(7 == decoded.channel() && 1 == decoded.bars_size() && 776500 == decoded.bars(0).close_price() && 0 == decoded.bars(0).open_price() && 42 == decoded.bars(0).volume(), "HK intraday price only");
+		state.m_sent.clear();
 		CRequest overviewRequest = Request(1, _TyRequest::MARKET_QUOTE_QUERY, 141);
 		overviewRequest.SetExtraData("view", "market_overview");
 		center.OnRequest(overviewRequest);

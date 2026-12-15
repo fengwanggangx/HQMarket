@@ -18,7 +18,7 @@ TCP 客户端认证后可通过 `CRequest.cmd` 发送 `auth`、`subscribe`、`un
 快照，会在 ACK 后立即发送一条 `QUOTE`，之后持续推送实时数据。
 
 报价查询使用 `cmd=query_quote`，K 线查询使用 `cmd=query_bars`，参数通过 `CRequest.extra`
-传递。服务以相同的请求 ID 返回 `QueryResponse`。TCP 历史查询支持 `bar_1m` 和 `bar_1d`。
+传递。服务以相同的请求 ID 返回 `QueryResponse`。TCP 历史查询支持 `intraday`、`bar_1m` 和 `bar_1d`。
 
 ## 行情源与调度
 
@@ -26,16 +26,18 @@ TCP 客户端认证后可通过 `CRequest.cmd` 发送 `auth`、`subscribe`、`un
 
 在 `ini/system.ini` 中按优先级填写逗号分隔的源名称，重启生效。交易所不受支持、初始化失败或配置禁用的源会跳过。可设置 `[HQProvider.akshare]` 下的 `enabled=0` 单独禁用该源。证券别名和行业目录目前依赖 AKShare。
 
-| 配置段 | 实时快照及盘口 quote | 分钟 bar_1m | 不复权日线 bar_1d |
-| --- | --- | --- | --- |
-| HQRoute.AShare | mootdx,tencent | akshare,sina,tencent | akshare,tencent,sina |
-| HQRoute.BSE | tencent,mootdx | sina,akshare,tencent | sina,akshare,tencent |
-| HQRoute.HK | akshare,tencent | akshare | akshare,tencent |
+| 配置段 | 实时快照及盘口 quote | 分时 intraday | 分钟 bar_1m | 不复权日线 bar_1d |
+| --- | --- | --- | --- | --- |
+| HQRoute.AShare | mootdx,tencent | 分钟线优先，mootdx 备用 | akshare,sina,tencent | akshare,tencent,sina |
+| HQRoute.BSE | tencent,mootdx | 分钟线收盘价 | sina,akshare,tencent | sina,akshare,tencent |
+| HQRoute.HK | akshare,tencent | tencent,akshare | akshare | akshare,tencent |
 
 - 实时请求把缺失的标的交给下一家。历史请求在异常或空结果时继续尝试下一家。无有效数据时保留上游错误，正常空结果和不支持的通道不计入熔断。若快照有成交量且查询覆盖对应日线或从开盘到快照时刻的分钟线，空结果按异常处理。
 - 新浪用 sh、sz、bj 前缀查询沪深京股票，分钟和日线分别使用 scale=1 和 240，单次最多请求最近 1970 条。北交所分时使用实际分钟线，稀疏成交不补点。分钟线优先保留主源的交易日，更早的日期可向后续源查询。不同源可能单列集合竞价，同日不逐点拼接上游响应。返回范围不保证覆盖所有交易分钟。
 - `[HQProvider]` 默认 `failures=2`、`cooldown_seconds=30`。连续错误按源、交易所、通道隔离，冷却后允许单次探测。每条路由最多 4 个在途请求。`/metrics` 的 `hqmarket_provider_requests_total`、`hqmarket_provider_errors_total` 和 `hqmarket_provider_circuit_open` 可核对切换过程。`/health` 返回 `realtime` 和 `history` 状态。
-- HTTP 查询示例为 `/v1/bars?instrument=000006.SZSE&channel=intraday&begin_time_ms=1797292800000&end_time_ms=1797325200000`。分时优先使用分钟线收盘价和成交量。无分钟线时按 `intraday=mootdx` 查询沪深最近 10 个自然日内的完整 240 点交易日，按上午和下午交易时段标注时间。分时点只返回时间、价格、精度、成交量和来源。
+- HTTP 查询示例为 `/v1/bars?instrument=000006.SZSE&channel=intraday&begin_time_ms=1797292800000&end_time_ms=1797325200000`。A 股分时优先使用分钟线收盘价和成交量。无分钟线时按 `intraday=mootdx` 查询沪深最近 10 个自然日内的完整 240 点交易日，按上午和下午交易时段标注时间。分时点只返回时间、价格、精度、成交量和来源。
+- 港股分时走 `[HQRoute.HK]` 的 `intraday=tencent,akshare`。腾讯多日接口按日转换累计成交量和成交额，进程内最多保留 128 只证券各 10 日数据，15 秒内复用。新启动时腾讯通常只有 5 日，更早的日期由 AKShare 分钟线补充，缺失时只返回可用数据。
+- TCP 的 `MARKET_BARS_QUERY` 支持 `channel=intraday`，可选 `trading_days=1..10` 表示期望的交易日数，供港股路由决定是否继续补历史。返回范围以起止毫秒为准，客户端截取最后 N 个交易日。`QueryResponse.channel=7`，复用 `bars` 的时间、收盘价、价格精度、成交量、成交额和来源字段，开高低字段未设置。该通道仅用于分时展示。
 - HTTP 支持 `bar_5m`、`bar_15m`、`bar_30m`、`bar_60m`、`bar_1w` 和 `bar_1mon`。按查询范围内可用的分钟或日线聚合，首尾周期可能不完整。聚合结果不标为已确认收线。
 - 时间以 Unix 毫秒表示。A 股成交量以股计，价格精度为 4，成交额以分计。HTTP K 线的 `turnover` 缺失时为 `null`。新库使用 `hq_bar`、`hq_screen_window` 和 `hq_screen_import`，不读旧表或迁移旧数据。发布时需同步服务、Python 脚本、INI 和 tools 目录。
 

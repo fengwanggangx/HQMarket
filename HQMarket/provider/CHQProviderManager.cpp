@@ -104,6 +104,7 @@ namespace provider
 		AddRoute(market::Exchange::bse, market::Channel::bar_1m, "bar_1m", "sina,akshare,tencent");
 		AddRoute(market::Exchange::bse, market::Channel::bar_1d, "bar_1d", "sina,akshare,tencent");
 		AddRoute(market::Exchange::hkex, market::Channel::quote, "quote", "akshare,tencent");
+		AddRoute(market::Exchange::hkex, market::Channel::intraday, "intraday", "tencent,akshare");
 		AddRoute(market::Exchange::hkex, market::Channel::bar_1m, "bar_1m", "akshare");
 		AddRoute(market::Exchange::hkex, market::Channel::bar_1d, "bar_1d", "akshare,tencent");
 		bool quotes = false;
@@ -190,8 +191,11 @@ namespace provider
 		return m_history_status;
 	}
 
-	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
+	std::vector<market::CIntradayPoint> CHQProviderManager::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status, int days)
 	{
+		std::vector<market::CIntradayPoint> points;
+		market::CProviderStatus result{ market::HQResult::Unsupported, "no available intraday route" };
+		int sessions = 0;
 		for (auto& route : m_routes)
 		{
 			if (security.m_market != route.m_exchange || market::Channel::intraday != route.m_channel || !Acquire(route))
@@ -199,19 +203,43 @@ namespace provider
 				continue;
 			}
 			market::CProviderStatus attempt;
-			auto points = route.m_provider->QueryIntraday(security, begin, end, attempt);
+			auto page = route.m_provider->QueryIntraday(security, begin, end, attempt);
 			Finish(route, attempt.m_result);
-			if (!points.empty())
+			if (page.empty())
 			{
-				status = std::move(attempt);
-				return points;
+				if (points.empty() && (market::HQResult::Unsupported == result.m_result || !attempt.m_healthy))
+				{
+					result = std::move(attempt);
+				}
+				continue;
 			}
-			if (!attempt.m_healthy && market::HQResult::Unsupported != attempt.m_result)
+			std::int64_t previous = -1;
+			for (const auto& point : page)
 			{
-				status = std::move(attempt);
+				std::int64_t day = market::MarketDateIndex(point.m_time);
+				if (previous != day)
+				{
+					++sessions;
+					previous = day;
+				}
+			}
+			result = std::move(attempt);
+			points.insert(points.begin(), std::make_move_iterator(page.begin()), std::make_move_iterator(page.end()));
+			// Never mix two feeds within a trading session.
+			end = market::MarketDateIndex(points.front().m_time) * 86400000 - 8 * 3600000 - 1;
+			if (end < begin || (0 < days && sessions >= days) || market::Exchange::hkex != security.m_market)
+			{
+				break;
 			}
 		}
-		return {};
+		if (points.empty() && market::Exchange::hkex != security.m_market && (market::HQResult::Unsupported == result.m_result || (!status.m_healthy && result.m_healthy)))
+		{
+			return {};
+		}
+		status = result;
+		std::lock_guard<std::mutex> lock(m_route_mutex);
+		m_history_status = std::move(result);
+		return points;
 	}
 
 	std::vector<market::CBar> CHQProviderManager::QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t begin, std::int64_t end, market::CProviderStatus* status, std::int64_t tradedAt)
