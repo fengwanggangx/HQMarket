@@ -91,6 +91,7 @@
     <ClCompile Include="system\CHQService.cpp" />
     <ClCompile Include="system\CHQCenter.cpp" />
     <ClCompile Include="quote\CHQRecorder.cpp" />
+    <ClCompile Include="timer\CTimerManager.cpp" />
     <ClCompile Include="thread\CThreadPool.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -142,6 +143,10 @@
     <ClInclude Include="system\CHQService.h" />
     <ClInclude Include="system\CHQCenter.h" />
     <ClInclude Include="quote\CHQRecorder.h" />
+    <ClInclude Include="timer\BeijingTime.h" />
+    <ClInclude Include="timer\TimerTypes.h" />
+    <ClInclude Include="timer\CTimerTask.h" />
+    <ClInclude Include="timer\CTimerManager.h" />
     <ClInclude Include="thread\CThreadPool.h" />
     <ClInclude Include="request\request.h" />
     <ClInclude Include="request\request.pb.h" />

@@ -1,3 +1,4 @@
+#include "../timer/CTimerManager.h"
 #include "CHQEngine.h"
 #include "DailyClose.h"
 #include "BarAggregation.h"
@@ -634,38 +635,14 @@ bool CHQEngine::Initialize(const std::filesystem::path& root, const std::filesys
 		std::lock_guard<std::mutex> lock(m_security_sync_mutex);
 		m_security_sync_running = true;
 	}
-	m_security_cache_thread = std::jthread([this](std::stop_token stop)
+	m_security_cache_timer = timer::CTimerManager::Instance().Repeat("security_cache", std::chrono::milliseconds(300000), [this](std::stop_token, timer::_TyTime)
 	{
-		std::mutex mutex;
-		std::condition_variable_any condition;
-		std::unique_lock<std::mutex> lock(mutex);
-		while (!stop.stop_requested())
-		{
-			condition.wait_for(lock, stop, std::chrono::minutes(5), []()
-			{
-				return false;
-			});
-			if (stop.stop_requested())
-			{
-				break;
-			}
-			RefreshSecurityCache(datetime::GetSysDateTime(datetime::precision::year_day));
-		}
+		RefreshSecurityCache(datetime::GetSysDateTime(datetime::precision::year_day));
 	});
-	m_industry_thread = std::jthread([this](std::stop_token stop)
+	m_industry_timer = timer::CTimerManager::Instance().Repeat("industry", std::chrono::milliseconds(60000), [this](std::stop_token, timer::_TyTime)
 	{
-		std::mutex mutex;
-		std::condition_variable_any condition;
-		std::unique_lock<std::mutex> lock(mutex);
-		while (!stop.stop_requested())
-		{
-			RefreshIndustryPrices();
-			condition.wait_for(lock, stop, std::chrono::minutes(1), []()
-			{
-				return false;
-			});
-		}
-	});
+		RefreshIndustryPrices();
+	}, true);
 	return true;
 }
 
@@ -1055,16 +1032,10 @@ std::optional<CHQEngine::_TyMarketSnapshot> CHQEngine::QueryMarketSnapshot(std::
 
 void CHQEngine::Stop()
 {
-	if (m_security_cache_thread.joinable())
-	{
-		m_security_cache_thread.request_stop();
-		m_security_cache_thread.join();
-	}
-	if (m_industry_thread.joinable())
-	{
-		m_industry_thread.request_stop();
-		m_industry_thread.join();
-	}
+	timer::CTimerManager::Instance().CancelAndWait(m_security_cache_timer);
+	m_security_cache_timer = 0;
+	timer::CTimerManager::Instance().CancelAndWait(m_industry_timer);
+	m_industry_timer = 0;
 	std::lock_guard<std::mutex> syncLock(m_security_sync_mutex);
 	m_security_sync_running = false;
 	std::unique_lock<std::shared_mutex> historyLock(m_history_lifetime_mutex);

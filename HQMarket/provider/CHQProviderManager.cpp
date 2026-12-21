@@ -1,3 +1,4 @@
+#include "../timer/CTimerManager.h"
 #include "../log/CLogger.h"
 #include "../common/datetime.h"
 #include "CMooTdxProvider.h"
@@ -604,11 +605,18 @@ namespace provider
 	}
 	void CHQProviderManager::Wait(std::chrono::milliseconds duration)
 	{
+		timer::CTimerSignal delay(m_wait_mutex, m_wait_condition, duration, false);
 		std::unique_lock<std::mutex> lock(m_wait_mutex);
-		m_wait_condition.wait_for(lock, duration, [this]()
+		m_wait_condition.wait(lock, [this, &delay]()
 		{
-			return !m_running.load();
+			return delay.Ready() || !m_running.load();
 		});
+		std::function<void()> due = delay.Take();
+		lock.unlock();
+		if (nullptr != due)
+		{
+			due();
+		}
 	}
 
 	void CHQProviderManager::Stop()

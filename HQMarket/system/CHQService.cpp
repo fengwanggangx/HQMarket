@@ -1,3 +1,4 @@
+#include "../timer/CTimerManager.h"
 #include "CHQService.h"
 #include "../business/CStockScreenService.h"
 #include "../common/utility.h"
@@ -260,20 +261,18 @@ bool CHQService::Initialize(const std::filesystem::path& root, const std::filesy
 	{
 		return false;
 	}
-	m_bar_worker = std::jthread([this, root](std::stop_token stop)
+	m_bar_calendar.Load(root / "ini" / "system.ini");
+	m_bar_timer = timer::CTimerManager::Instance().Repeat("bar refresh", std::chrono::milliseconds(200), [this](std::stop_token stop, timer::_TyTime)
 	{
-		PollBars(stop, root);
+		PollBars(stop);
 	});
 	return true;
 }
 
 void CHQService::Stop()
 {
-	if (m_bar_worker.joinable())
-	{
-		m_bar_worker.request_stop();
-		m_bar_worker.join();
-	}
+	timer::CTimerManager::Instance().CancelAndWait(m_bar_timer);
+	m_bar_timer = 0;
 	m_engine.Stop();
 }
 
@@ -859,25 +858,14 @@ void CHQService::UpdateBarFeeds(const std::vector<market::CChannelInfo>& changes
 	}
 }
 
-void CHQService::PollBars(std::stop_token stop, const std::filesystem::path& root)
+void CHQService::PollBars(std::stop_token stop)
 {
-	datetime::TradingCalendar calendar;
-	calendar.Load(root / "ini" / "system.ini");
-	std::mutex mutex;
-	std::condition_variable_any wake;
-	std::unique_lock<std::mutex> waitLock(mutex);
-	while (!stop.stop_requested())
-	{
-		wake.wait_for(waitLock, stop, std::chrono::milliseconds(200), []()
-		{
-			return false;
-		});
 		std::int64_t now = NowMilliseconds();
 		std::int64_t minute = (now / 60000 + 480) % 1440;
 		std::chrono::sys_days today{ std::chrono::days{ (now + 28800000) / 86400000 } };
-		if (stop.stop_requested() || minute < 570 || (minute > 690 && minute < 780) || !calendar.IsTradingDay(today, datetime::Market::Mainland))
+		if (stop.stop_requested() || minute < 570 || (minute > 690 && minute < 780) || !m_bar_calendar.IsTradingDay(today, datetime::Market::Mainland))
 		{
-			continue;
+			return;
 		}
 		market::CChannelInfo info;
 		std::uint64_t generation = 0;
@@ -886,7 +874,7 @@ void CHQService::PollBars(std::stop_token stop, const std::filesystem::path& roo
 			const auto vIter = std::ranges::min_element(m_bar_feeds, {}, &CBarFeed::m_next_poll);
 			if (m_bar_feeds.end() == vIter || now < vIter->m_next_poll || (905 < minute && 0 != vIter->m_next_poll))
 			{
-				continue;
+				return;
 			}
 			info = vIter->m_info;
 			generation = vIter->m_generation;
@@ -901,7 +889,7 @@ void CHQService::PollBars(std::stop_token stop, const std::filesystem::path& roo
 			auto bars = m_engine.QueryBars(info.m_security, info.m_channel, begin, now);
 			if (stop.stop_requested() || bars.empty())
 			{
-				continue;
+				return;
 			}
 			if (!bars.back().m_completed && 1 < bars.size() && bars[bars.size() - 2].m_completed)
 			{
@@ -913,7 +901,6 @@ void CHQService::PollBars(std::stop_token stop, const std::filesystem::path& roo
 		{
 			CLogger::Write(Level::Error, "market", "Bar refresh failed for ", info.m_security.String(), " ", error.what());
 		}
-	}
 }
 
 void CHQService::PublishBar(const market::CBar& bar, std::uint64_t generation)

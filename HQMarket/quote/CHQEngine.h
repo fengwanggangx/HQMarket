@@ -124,8 +124,8 @@ private:
 	std::unique_ptr<CSecurityCache> m_security_cache;
 	std::unordered_map<std::string, market::CSector> m_industry_prices;
 
-	std::jthread m_security_cache_thread;
-	std::jthread m_industry_thread;
+	std::uint64_t m_security_cache_timer{ 0 };
+	std::uint64_t m_industry_timer{ 0 };
 	provider::CHQProviderManager m_providers;
 	CHQCache m_cache;
 	CHQRecorder m_recorder;

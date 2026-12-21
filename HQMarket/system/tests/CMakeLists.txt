@@ -9,7 +9,7 @@ set(HQMARKET_MODE debug CACHE STRING "Dependency configuration")
 set(depInc "${HQMARKET_DEPS}/include/${HQMARKET_MODE}")
 set(depLib "${HQMARKET_DEPS}/libs/${HQMARKET_MODE}")
 file(GLOB protoSources "${hqRoot}/request/*.cc" "${hqRoot}/request/v1/*.cc")
-add_executable(hqmarket_routing_tests HQCenterTests.cpp HQTestBoundaries.cpp "${hqRoot}/log/CLogger.cpp" "${hqRoot}/network/CFrameBuffer.cpp"
+add_executable(hqmarket_routing_tests HQCenterTests.cpp HQTestBoundaries.cpp "${hqRoot}/log/CLogger.cpp" "${hqRoot}/timer/CTimerManager.cpp" "${hqRoot}/thread/CThreadPool.cpp" "${hqRoot}/common/defines.cpp" "${hqRoot}/network/CFrameBuffer.cpp"
  "${hqRoot}/system/CHQCenter.cpp" "${hqRoot}/system/CHQService.cpp" "${hqRoot}/system/CSubscriptionMgr.cpp"
  "${hqRoot}/quote/CHQEngine.cpp" "${hqRoot}/quote/CHQCache.cpp" "${hqRoot}/quote/CHQRecorder.cpp" "${hqRoot}/quote/MarketTypes.cpp"
  "${hqRoot}/request/request.cpp" ${protoSources}
@@ -40,7 +40,7 @@ if(UNIX)
  add_executable(mysql_checkout_tests "${hqRoot}/database/tests/MySqlCheckoutTests.cpp"
   "${hqRoot}/database/CODBC.cpp" "${hqRoot}/database/CMySQL.cpp" "${hqRoot}/database/CSQLite3.cpp"
   "${hqRoot}/database/COracle.cpp" "${hqRoot}/database/IDataBase.cpp" "${hqRoot}/database/common_db.cpp"
-  "${hqRoot}/common/utility.cpp" "${hqRoot}/log/CLogger.cpp")
+  "${hqRoot}/common/utility.cpp" "${hqRoot}/log/CLogger.cpp" "${hqRoot}/timer/CTimerManager.cpp" "${hqRoot}/thread/CThreadPool.cpp" "${hqRoot}/common/defines.cpp")
  target_include_directories(mysql_checkout_tests PRIVATE "${depInc}/mysql" "${depInc}/mysql/mysql" "${depInc}/sqlite" "${depInc}/spdlog" "${depInc}/rapidjson")
  target_link_directories(mysql_checkout_tests PRIVATE "${depLib}")
  target_link_libraries(mysql_checkout_tests PRIVATE Threads::Threads mysqlclient sqlite3)

@@ -1,3 +1,4 @@
+#include "../common/datetime.h"
 #ifndef HQMARKET_SYSTEM_CHQSERVICE_H
 #define HQMARKET_SYSTEM_CHQSERVICE_H
 
@@ -60,7 +61,7 @@ private:
 		std::string m_last_close;
 	};
 
-	void PollBars(std::stop_token stop, const std::filesystem::path& root);
+	void PollBars(std::stop_token stop);
 	void UpdateBarFeeds(const std::vector<market::CChannelInfo>& changes, bool subscribe);
 	void PublishBar(const market::CBar& bar, std::uint64_t generation);
 
@@ -78,7 +79,8 @@ private:
 	std::vector<CBarFeed> m_bar_feeds;
 	std::uint64_t m_bar_generation{ 0 };
 	std::uint64_t m_bar_sequence{ 0 };
-	std::jthread m_bar_worker;
+	std::uint64_t m_bar_timer{ 0 };
+	datetime::TradingCalendar m_bar_calendar;
 	std::atomic_uint64_t m_depth_sequence{ 0 };
 	_TyReplyHandler m_handler_reply;
 	_TyBroadcastHandler m_broadcastHandler;
