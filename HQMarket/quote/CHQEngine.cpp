@@ -264,7 +264,7 @@ namespace
 				info.m_status = halted.contains(security) ? "halted" : "normal";
 			}
 			const auto mIter = referenceLimits.find(security);
-			if (hongKong && referenceLimits.end() != mIter)
+			if (!hongKong && referenceLimits.end() != mIter)
 			{
 				info.m_limit_down = mIter->second.first;
 				info.m_limit_up = mIter->second.second;
@@ -613,16 +613,26 @@ bool CHQEngine::Initialize(const std::filesystem::path& root, const std::filesys
 			return;
 		}
 		std::optional<market::CQuote> cached = m_cache.GetQuote(security, &sequence);
-		if (cached.has_value() && m_quote_handler)
+		_TyQuoteHandler handler;
 		{
-			m_quote_handler(*cached, sequence);
+			std::lock_guard<std::mutex> lock(m_handler_mutex);
+			handler = m_quote_handler;
+		}
+		if (cached.has_value() && (nullptr != handler))
+		{
+			handler(*cached, sequence);
 		}
 	});
 	m_providers.SetDepthHandler([this](market::CDepth&& depth)
 	{
-		if (m_depth_handler)
+		_TyDepthHandler handler;
 		{
-			m_depth_handler(std::move(depth));
+			std::lock_guard<std::mutex> lock(m_handler_mutex);
+			handler = m_depth_handler;
+		}
+		if (nullptr != handler)
+		{
+			handler(std::move(depth));
 		}
 	});
 	if (!m_providers.Initialize())
@@ -1138,7 +1148,7 @@ std::vector<market::CIntradayPoint> CHQEngine::QueryIntraday(const market::CSecu
 	if (bars.empty())
 	{
 		std::shared_lock<std::shared_mutex> lock(m_history_lifetime_mutex);
-		return m_providers.QueryIntraday(security, begin, end, status);
+		return m_providers.QueryIntraday(security, begin, end, status, days);
 	}
 	std::vector<market::CIntradayPoint> points;
 	points.reserve(bars.size());
@@ -1212,6 +1222,11 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			const auto range = std::ranges::equal_range(providerBars, day, {}, date);
 			if (range.empty() || (range.front().m_source == saved.m_source))
 			{
+				continue;
+			}
+			if (saved.m_completed)
+			{
+				incomplete.emplace(day);
 				continue;
 			}
 			replacements.emplace(day);
@@ -1444,10 +1459,12 @@ std::size_t CHQEngine::QuoteCount() const
 
 void CHQEngine::SetQuoteHandler(_TyQuoteHandler handler)
 {
+	std::lock_guard<std::mutex> lock(m_handler_mutex);
 	m_quote_handler = std::move(handler);
 }
 
 void CHQEngine::SetDepthHandler(_TyDepthHandler handler)
 {
+	std::lock_guard<std::mutex> lock(m_handler_mutex);
 	m_depth_handler = std::move(handler);
 }

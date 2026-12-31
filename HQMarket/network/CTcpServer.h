@@ -33,12 +33,13 @@ namespace net
 		void RegisterHandler(_TyHandler&& func);
 
 	public:
-		void OnConnAccept(struct evconnlistener* pListener, _TyConnectionId id, struct sockaddr* pAddr, int nLength) override;
+		void OnConnAccept(struct evconnlistener* pListener, evutil_socket_t fd, struct sockaddr* pAddr, int nLength) override;
 		std::size_t OnRead(struct bufferevent* pEvent) override;
 		void OnEvent(struct bufferevent* pEvent, short events) override;
 
 	private:
 		int m_port{ -1 };
+		struct evconnlistener* m_listener{ nullptr };
 		std::unique_ptr<_TyDistributor> m_dispatcher;
 	};
 } // namespace net

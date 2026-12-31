@@ -131,57 +131,138 @@ namespace
 		return strRet;
 	}
 
-	struct AsyncResponseContext
-	{
-		evhttp_request* m_request{ nullptr };
-		std::unique_ptr<net::CHttpResponseData> m_response;
-	};
-
-	void AsyncResponse_Callback(evutil_socket_t, short, void* pArg)
-	{
-		std::unique_ptr<AsyncResponseContext> context(static_cast<AsyncResponseContext*>(pArg));
-		if ((nullptr == context) || (nullptr == context->m_request) || (nullptr == context->m_response))
-		{
-			return;
-		}
-
-		// evhttp_send_reply() 会在响应数据写完后通过 evhttp_send_done()
-		// 自动释放 request。这里不能再用 unique_ptr/evhttp_request_free()，
-		// 否则会在事件循环中形成二次释放。
-		evhttp_request* pRequest = context->m_request;
-		evkeyvalq* pHeaders = evhttp_request_get_output_headers(pRequest);
-		for (const auto& item : context->m_response->m_headers)
-		{
-			evhttp_add_header(pHeaders, item.first.c_str(), item.second.c_str());
-		}
-
-		evbuffer* pBuffer = evbuffer_new();
-		if (nullptr != pBuffer)
-		{
-			evbuffer_add(pBuffer, context->m_response->m_body.data(), context->m_response->m_body.size());
-		}
-		evhttp_send_reply(pRequest, context->m_response->m_status, nullptr, pBuffer);
-		if (nullptr != pBuffer)
-		{
-			evbuffer_free(pBuffer);
-		}
-	}
-
-	bool PostAsyncResponse(event_base* pBase, evhttp_request* pRequest, std::unique_ptr<net::CHttpResponseData>&& response)
-	{
-		auto* pContext = new AsyncResponseContext{ pRequest, std::move(response) };
-		timeval timeout{ 0, 0 };
-		if (0 != event_base_once(pBase, -1, EV_TIMEOUT, AsyncResponse_Callback, pContext, &timeout))
-		{
-			delete pContext;
-			return false;
-		}
-		return true;
-	}
 } // namespace
 
 namespace net
 {
+	struct CHttpServer::CAsyncRequestState : std::enable_shared_from_this<CAsyncRequestState>
+	{
+		struct CCloseContext
+		{
+			std::shared_ptr<CAsyncRequestState> m_state;
+		};
+
+		struct CReplyContext
+		{
+			std::shared_ptr<CAsyncRequestState> m_state;
+			std::unique_ptr<CHttpResponseData> m_response;
+		};
+
+		std::mutex m_mutex;
+		evhttp_request* m_request{ nullptr };
+		evhttp_connection* m_connection{ nullptr };
+		CCloseContext* m_close_context{ nullptr };
+		bool m_closed{ false };
+		bool m_replied{ false };
+
+		static void OnConnectionClosed(evhttp_connection*, void* pArg)
+		{
+			std::unique_ptr<CCloseContext> context(static_cast<CCloseContext*>(pArg));
+			if ((nullptr == context) || (nullptr == context->m_state))
+			{
+				return;
+			}
+			CAsyncRequestState& state = *context->m_state;
+			evhttp_request* pRequest = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(state.m_mutex);
+				if (context.get() != state.m_close_context)
+				{
+					return;
+				}
+				state.m_close_context = nullptr;
+				state.m_connection = nullptr;
+				state.m_closed = true;
+				if (!state.m_replied && (nullptr != state.m_request))
+				{
+					pRequest = state.m_request;
+					state.m_request = nullptr;
+				}
+			}
+			if (nullptr != pRequest)
+			{
+				evhttp_request_free(pRequest);
+			}
+		}
+
+		static void OnAsyncReply(evutil_socket_t, short, void* pArg)
+		{
+			std::unique_ptr<CReplyContext> context(static_cast<CReplyContext*>(pArg));
+			if ((nullptr == context) || (nullptr == context->m_state) || (nullptr == context->m_response))
+			{
+				return;
+			}
+			CAsyncRequestState& state = *context->m_state;
+			evhttp_request* pRequest = nullptr;
+			evhttp_connection* pConn = nullptr;
+			CCloseContext* pCloseContext = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(state.m_mutex);
+				if (state.m_closed || state.m_replied || (nullptr == state.m_request))
+				{
+					return;
+				}
+				state.m_replied = true;
+				pRequest = state.m_request;
+				state.m_request = nullptr;
+				pConn = state.m_connection;
+				state.m_connection = nullptr;
+				pCloseContext = state.m_close_context;
+				state.m_close_context = nullptr;
+			}
+			if (nullptr != pConn)
+			{
+				evhttp_connection_set_closecb(pConn, nullptr, nullptr);
+			}
+			delete pCloseContext;
+
+			evkeyvalq* pHeaders = evhttp_request_get_output_headers(pRequest);
+			for (const auto& item : context->m_response->m_headers)
+			{
+				evhttp_add_header(pHeaders, item.first.c_str(), item.second.c_str());
+			}
+			evbuffer* pBuffer = evbuffer_new();
+			if (nullptr != pBuffer)
+			{
+				evbuffer_add(pBuffer, context->m_response->m_body.data(), context->m_response->m_body.size());
+			}
+			evhttp_send_reply(pRequest, context->m_response->m_status, nullptr, pBuffer);
+			if (nullptr != pBuffer)
+			{
+				evbuffer_free(pBuffer);
+			}
+		}
+
+		void DiscardOnFailure()
+		{
+			evhttp_request* pRequest = nullptr;
+			evhttp_connection* pConn = nullptr;
+			CCloseContext* pCloseContext = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(m_mutex);
+				if (m_closed || m_replied)
+				{
+					return;
+				}
+				m_closed = true;
+				pRequest = m_request;
+				m_request = nullptr;
+				pConn = m_connection;
+				m_connection = nullptr;
+				pCloseContext = m_close_context;
+				m_close_context = nullptr;
+			}
+			if (nullptr != pConn)
+			{
+				evhttp_connection_set_closecb(pConn, nullptr, nullptr);
+			}
+			delete pCloseContext;
+			if (nullptr != pRequest)
+			{
+				evhttp_request_free(pRequest);
+			}
+		}
+	};
 	struct CHttpStream::State
 	{
 		struct CloseContext
@@ -569,7 +650,9 @@ namespace net
 		{
 			return -2;
 		}
+		evhttp_set_max_headers_size(m_http, 64 * 1024);
 		evhttp_set_max_body_size(m_http, 4 * 1024 * 1024);
+		evhttp_set_timeout(m_http, 30);
 		evhttp_set_gencb(m_http, CHttpServer::Request_Callback, this);
 		m_listener = evhttp_bind_socket_with_handle(m_http, "0.0.0.0", static_cast<ev_uint16_t>(m_port));
 		if (nullptr == m_listener)
@@ -579,6 +662,16 @@ namespace net
 			return -3;
 		}
 		return 0;
+	}
+
+	void CHttpServer::Drain()
+	{
+		std::unique_lock<std::mutex> lock(m_async_mutex);
+		m_draining = true;
+		m_async_cv.wait(lock, [this]()
+		{
+			return 0 == m_in_flight;
+		});
 	}
 
 	void CHttpServer::ClearHandlers()
@@ -684,11 +777,29 @@ namespace net
 				return;
 			}
 
-			// 确定要异步处理后才取得所有权。
+			{
+				std::lock_guard<std::mutex> lock(m_async_mutex);
+				if (m_draining)
+				{
+					evhttp_send_reply(pRequest, HTTP_SERVUNAVAIL, nullptr, nullptr);
+					return;
+				}
+				++m_in_flight;
+			}
+
+			// 确定要异步处理后才取得所有权，并监听连接提前关闭避免悬空响应。
 			evhttp_request_own(pRequest);
+			std::shared_ptr<CAsyncRequestState> state = std::make_shared<CAsyncRequestState>();
+			state->m_request = pRequest;
+			state->m_connection = evhttp_request_get_connection(pRequest);
+			if (nullptr != state->m_connection)
+			{
+				state->m_close_context = new CAsyncRequestState::CCloseContext{ state };
+				evhttp_connection_set_closecb(state->m_connection, CAsyncRequestState::OnConnectionClosed, state->m_close_context);
+			}
 			event_base* pBase = GetNet();
 			_TyHandler handler = mIter->second;
-			pThreadPool->PushTask(task_priority::em_normal, 0, [pBase, pRequest, handler = std::move(handler), request = std::move(request)]() mutable
+			pThreadPool->PushTask(task_priority::em_normal, 0, [this, pBase, state = std::move(state), handler = std::move(handler), request = std::move(request)]() mutable
 			{
 				std::unique_ptr<CHttpResponseData> response;
 				try
@@ -708,9 +819,30 @@ namespace net
 					response->m_body = "Internal Server Error";
 				}
 
-				if (!PostAsyncResponse(pBase, pRequest, std::move(response)))
+				bool bClosed = false;
 				{
-					evhttp_request_free(pRequest);
+					std::lock_guard<std::mutex> lock(state->m_mutex);
+					bClosed = state->m_closed;
+				}
+				if (!bClosed)
+				{
+					CAsyncRequestState::CReplyContext* pContext = new CAsyncRequestState::CReplyContext{ state, std::move(response) };
+					timeval timeout{ 0, 0 };
+					if (0 != event_base_once(pBase, -1, EV_TIMEOUT, CAsyncRequestState::OnAsyncReply, pContext, &timeout))
+					{
+						delete pContext;
+						state->DiscardOnFailure();
+					}
+				}
+
+				std::lock_guard<std::mutex> lock(m_async_mutex);
+				if (0 < m_in_flight)
+				{
+					--m_in_flight;
+				}
+				if (0 == m_in_flight)
+				{
+					m_async_cv.notify_all();
 				}
 			});
 			return;
@@ -742,6 +874,7 @@ namespace net
 
 	void CHttpServer::Release()
 	{
+		Drain();
 		std::vector<std::shared_ptr<CHttpStream::State>> streams;
 		{
 			std::lock_guard<std::mutex> lock(m_streams_mutex);

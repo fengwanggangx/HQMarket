@@ -45,24 +45,39 @@ namespace
 		{
 			return result;
 		}
-		result.m_code = value.substr(0, dot);
+		std::string code = value.substr(0, dot);
 		std::string exchange = value.substr(dot + 1);
+		market::Exchange market = market::Exchange::unknown;
 		if ("SSE" == exchange)
 		{
-			result.m_market = market::Exchange::sse;
+			market = market::Exchange::sse;
 		}
 		else if ("SZSE" == exchange)
 		{
-			result.m_market = market::Exchange::szse;
+			market = market::Exchange::szse;
 		}
 		else if ("BSE" == exchange)
 		{
-			result.m_market = market::Exchange::bse;
+			market = market::Exchange::bse;
 		}
 		else if ("HKEX" == exchange)
 		{
-			result.m_market = market::Exchange::hkex;
+			market = market::Exchange::hkex;
 		}
+		std::size_t expectedLength = market::Exchange::hkex == market ? 5 : 6;
+		if ((market::Exchange::unknown == market) || (expectedLength != code.size()))
+		{
+			return result;
+		}
+		for (unsigned char ch : code)
+		{
+			if (0 == std::isdigit(ch))
+			{
+				return result;
+			}
+		}
+		result.m_code = std::move(code);
+		result.m_market = market;
 		return result;
 	}
 
@@ -860,47 +875,47 @@ void CHQService::UpdateBarFeeds(const std::vector<market::CChannelInfo>& changes
 
 void CHQService::PollBars(std::stop_token stop)
 {
-		std::int64_t now = NowMilliseconds();
-		std::int64_t minute = (now / 60000 + 480) % 1440;
-		std::chrono::sys_days today{ std::chrono::days{ (now + 28800000) / 86400000 } };
-		if (stop.stop_requested() || minute < 570 || (minute > 690 && minute < 780) || !m_bar_calendar.IsTradingDay(today, datetime::Market::Mainland))
+	std::int64_t now = NowMilliseconds();
+	std::int64_t minute = (now / 60000 + 480) % 1440;
+	std::chrono::sys_days today{ std::chrono::days{ (now + 28800000) / 86400000 } };
+	if (stop.stop_requested() || minute < 570 || (minute > 690 && minute < 780) || !m_bar_calendar.IsTradingDay(today, datetime::Market::Mainland))
+	{
+		return;
+	}
+	market::CChannelInfo info;
+	std::uint64_t generation = 0;
+	{
+		std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
+		const auto vIter = std::ranges::min_element(m_bar_feeds, {}, &CBarFeed::m_next_poll);
+		if (m_bar_feeds.end() == vIter || now < vIter->m_next_poll || (905 < minute && 0 != vIter->m_next_poll))
 		{
 			return;
 		}
-		market::CChannelInfo info;
-		std::uint64_t generation = 0;
+		info = vIter->m_info;
+		generation = vIter->m_generation;
+		std::int64_t boundary = (now / 60000 + 1) * 60000;
+		bool nearClose = now % 60000 < 5000 && (market::Channel::bar_1m == info.m_channel || 900 == minute);
+		vIter->m_next_poll = (std::min)(boundary, now + (nearClose ? 1500 : 15000));
+	}
+	try
+	{
+		// A provider timestamp alone never proves that a bar is final.
+		std::int64_t begin = market::Channel::bar_1m == info.m_channel ? (std::min)(now, now / 86400000 * 86400000 + 25200000) - 180000 : now / 86400000 * 86400000;
+		auto bars = m_engine.QueryBars(info.m_security, info.m_channel, begin, now);
+		if (stop.stop_requested() || bars.empty())
 		{
-			std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
-			const auto vIter = std::ranges::min_element(m_bar_feeds, {}, &CBarFeed::m_next_poll);
-			if (m_bar_feeds.end() == vIter || now < vIter->m_next_poll || (905 < minute && 0 != vIter->m_next_poll))
-			{
-				return;
-			}
-			info = vIter->m_info;
-			generation = vIter->m_generation;
-			std::int64_t boundary = (now / 60000 + 1) * 60000;
-			bool nearClose = now % 60000 < 5000 && (market::Channel::bar_1m == info.m_channel || 900 == minute);
-			vIter->m_next_poll = (std::min)(boundary, now + (nearClose ? 1500 : 15000));
+			return;
 		}
-		try
+		if (!bars.back().m_completed && 1 < bars.size() && bars[bars.size() - 2].m_completed)
 		{
-			// A provider timestamp alone never proves that a bar is final.
-			std::int64_t begin = market::Channel::bar_1m == info.m_channel ? (std::min)(now, now / 86400000 * 86400000 + 25200000) - 180000 : now / 86400000 * 86400000;
-			auto bars = m_engine.QueryBars(info.m_security, info.m_channel, begin, now);
-			if (stop.stop_requested() || bars.empty())
-			{
-				return;
-			}
-			if (!bars.back().m_completed && 1 < bars.size() && bars[bars.size() - 2].m_completed)
-			{
-				PublishBar(bars[bars.size() - 2], generation);
-			}
-			PublishBar(bars.back(), generation);
+			PublishBar(bars[bars.size() - 2], generation);
 		}
-		catch (const std::exception& error)
-		{
-			CLogger::Write(Level::Error, "market", "Bar refresh failed for ", info.m_security.String(), " ", error.what());
-		}
+		PublishBar(bars.back(), generation);
+	}
+	catch (const std::exception& error)
+	{
+		CLogger::Write(Level::Error, "market", "Bar refresh failed for ", info.m_security.String(), " ", error.what());
+	}
 }
 
 void CHQService::PublishBar(const market::CBar& bar, std::uint64_t generation)
@@ -1010,13 +1025,30 @@ std::string CHQService::QuoteJson(const std::string& strSecurity) const
 	{
 		return "{}";
 	}
-	std::ostringstream out;
-	out << "{\"security\":\"" << quote->m_security.String() << "\",\"exchange_time_ms\":" << quote->m_exchange_time
-		<< ",\"receive_time_ms\":" << quote->m_receive_time << ",\"last_price\":" << quote->m_last_price
-		<< ",\"price_scale\":" << quote->m_price_scale << ",\"volume\":" << quote->m_volume
-		<< ",\"turnover\":" << quote->m_turnover << ",\"source\":\"" << quote->m_source
-		<< "\",\"stale\":" << (quote->m_stale ? "true" : "false") << "}";
-	return out.str();
+	rapidjson::StringBuffer buffer;
+	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+	std::string security = quote->m_security.String();
+	writer.StartObject();
+	writer.Key("security");
+	writer.String(security.data(), static_cast<rapidjson::SizeType>(security.size()));
+	writer.Key("exchange_time_ms");
+	writer.Int64(quote->m_exchange_time);
+	writer.Key("receive_time_ms");
+	writer.Int64(quote->m_receive_time);
+	writer.Key("last_price");
+	writer.Int64(quote->m_last_price);
+	writer.Key("price_scale");
+	writer.Int(quote->m_price_scale);
+	writer.Key("volume");
+	writer.Int64(quote->m_volume);
+	writer.Key("turnover");
+	writer.Int64(quote->m_turnover);
+	writer.Key("source");
+	writer.String(quote->m_source.data(), static_cast<rapidjson::SizeType>(quote->m_source.size()));
+	writer.Key("stale");
+	writer.Bool(quote->m_stale);
+	writer.EndObject();
+	return buffer.GetString();
 }
 
 std::string CHQService::MarketOverviewJson() const
@@ -1336,27 +1368,33 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 	market::CProviderStatus history{ true, "" };
 	if (market::Channel::intraday == channel)
 	{
-		auto points = m_engine.QueryIntraday(security, begin, effectiveEnd, history);
+		std::vector<market::CIntradayPoint> points = m_engine.QueryIntraday(security, begin, effectiveEnd, history);
 		if (points.empty() && !history.m_healthy)
 		{
 			status = 503;
 			return R"({"error":"intraday provider is unavailable"})";
 		}
 		status = 200;
-		std::ostringstream data;
-		data << '[';
-		bool first = true;
+		rapidjson::StringBuffer buffer;
+		rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+		writer.StartArray();
 		for (const auto& point : points)
 		{
-			if (!first)
-			{
-				data << ',';
-			}
-			first = false;
-			data << "{\"time_ms\":" << point.m_time << ",\"price\":" << point.m_price << ",\"price_scale\":4,\"volume\":" << point.m_volume << ",\"source\":\"" << point.m_source << "\"}";
+			writer.StartObject();
+			writer.Key("time_ms");
+			writer.Int64(point.m_time);
+			writer.Key("price");
+			writer.Int64(point.m_price);
+			writer.Key("price_scale");
+			writer.Int(4);
+			writer.Key("volume");
+			writer.Int64(point.m_volume);
+			writer.Key("source");
+			writer.String(point.m_source.data(), static_cast<rapidjson::SizeType>(point.m_source.size()));
+			writer.EndObject();
 		}
-		data << ']';
-		return data.str();
+		writer.EndArray();
+		return buffer.GetString();
 	}
 	std::vector<market::CBar> values = m_engine.QueryBars(security, channel, begin, end, &history);
 	if (values.empty() && !history.m_healthy)
@@ -1369,34 +1407,59 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 	{
 		returnedRange.emplace(values.front().m_begin_time, values.back().m_begin_time);
 	}
-	std::ostringstream out;
-	out << '[';
-	bool bFirst = true;
+	rapidjson::StringBuffer buffer;
+	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+	writer.StartArray();
 	for (const market::CBar& bar : values)
 	{
-		if (!bFirst)
+		std::string dataVersion = std::to_string(bar.m_data_version);
+		writer.StartObject();
+		writer.Key("begin_time_ms");
+		writer.Int64(bar.IntervalBegin());
+		writer.Key("open");
+		writer.Int64(bar.m_open_price);
+		writer.Key("high");
+		writer.Int64(bar.m_high_price);
+		writer.Key("low");
+		writer.Int64(bar.m_low_price);
+		writer.Key("close");
+		writer.Int64(bar.m_close_price);
+		writer.Key("source");
+		writer.String(bar.m_source.data(), static_cast<rapidjson::SizeType>(bar.m_source.size()));
+		writer.Key("turnover");
+		if (bar.m_hasTurnover)
 		{
-			out << ',';
+			writer.Int64(bar.m_turnover);
 		}
-		bFirst = false;
-		out << "{\"begin_time_ms\":" << bar.IntervalBegin() << ",\"open\":" << bar.m_open_price
-			<< ",\"high\":" << bar.m_high_price << ",\"low\":" << bar.m_low_price << ",\"close\":" << bar.m_close_price
-			<< ",\"source\":\"" << bar.m_source << "\",\"turnover\":" << (bar.m_hasTurnover ? std::to_string(bar.m_turnover) : "null")
-			<< ",\"volume\":" << bar.m_volume << ",\"price_scale\":" << bar.m_price_scale
-			<< ",\"completed\":" << (bar.m_completed ? "true" : "false")
-			<< ",\"end_time_ms\":" << bar.m_end_time << ",\"data_version\":\"" << bar.m_data_version << "\"}";
+		else
+		{
+			writer.Null();
+		}
+		writer.Key("volume");
+		writer.Int64(bar.m_volume);
+		writer.Key("price_scale");
+		writer.Int(bar.m_price_scale);
+		writer.Key("completed");
+		writer.Bool(bar.m_completed);
+		writer.Key("end_time_ms");
+		writer.Int64(bar.m_end_time);
+		writer.Key("data_version");
+		writer.String(dataVersion.data(), static_cast<rapidjson::SizeType>(dataVersion.size()));
+		writer.EndObject();
 	}
-	out << ']';
-	return out.str();
+	writer.EndArray();
+	return buffer.GetString();
 }
 
 void CHQService::SetBroadcastHandler(_TyBroadcastHandler&& handler)
 {
+	std::lock_guard<std::recursive_mutex> lock(m_subscriptions_mutex);
 	m_broadcastHandler = std::move(handler);
 }
 
 void CHQService::SetReplyHandler(_TyReplyHandler&& handler)
 {
+	std::lock_guard<std::mutex> lock(m_reply_mutex);
 	m_handler_reply = std::move(handler);
 }
 
@@ -1412,7 +1475,12 @@ void CHQService::SetDepthHandler(_TyDepthHandler&& handler)
 
 bool CHQService::SendResponse(net::_TyConnectionId id, const CRequest& req) const
 {
-	return nullptr != m_handler_reply && m_handler_reply(id, req);
+	_TyReplyHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(m_reply_mutex);
+		handler = m_handler_reply;
+	}
+	return nullptr != handler && handler(id, req);
 }
 
 void CHQService::SendError(net::_TyConnectionId id, const CRequest& req, int code, const std::string& message) const

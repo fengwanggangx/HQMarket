@@ -112,7 +112,8 @@ class AkShareProvider:
 
     def quotes(self, instruments: list[dict]) -> list[dict]:
         now = time.monotonic()
-        if not self._hk_quotes_time or now - self._hk_quotes_time >= 120:
+        retry_interval = 10 if self._hk_refresh_failed else 120
+        if not self._hk_quotes_time or now - self._hk_quotes_time >= retry_interval:
             self._hk_quotes_time = now
             try:
                 import akshare as ak

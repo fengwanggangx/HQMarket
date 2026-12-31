@@ -155,7 +155,10 @@ namespace provider
 	void CHQProviderManager::Finish(CRoute& route, market::HQResult result)
 	{
 		std::lock_guard<std::mutex> lock(m_route_mutex);
-		--route.m_pending;
+		if (0 < route.m_pending)
+		{
+			--route.m_pending;
+		}
 		if (market::HQResult::NoData == result || market::HQResult::Unsupported == result)
 		{
 			return;
@@ -204,7 +207,19 @@ namespace provider
 				continue;
 			}
 			market::CProviderStatus attempt;
-			auto page = route.m_provider->QueryIntraday(security, begin, end, attempt);
+			std::vector<market::CIntradayPoint> page;
+			try
+			{
+				page = route.m_provider->QueryIntraday(security, begin, end, attempt);
+			}
+			catch (const std::exception& error)
+			{
+				attempt = { market::HQResult::NetworkError, error.what() };
+			}
+			catch (...)
+			{
+				attempt = { market::HQResult::NetworkError, "intraday query threw unknown exception" };
+			}
 			Finish(route, attempt.m_result);
 			if (page.empty())
 			{
@@ -257,17 +272,29 @@ namespace provider
 				continue;
 			}
 			market::CProviderStatus attempt;
-			auto page = route.m_provider->QueryBars(security, channel, begin, last, &attempt);
-			if (page.empty() && attempt.m_healthy)
+			std::vector<market::CBar> page;
+			try
 			{
-				// Cumulative volume proves a trade only for a range covering the session from its start.
-				std::int64_t midnight = market::MarketDateIndex(tradedAt) * 86400000 - 8 * 3600000;
-				bool daily = market::Channel::bar_1d == channel;
-				// Daily bars use midnight UTC. Minute bars use exchange-local timestamps.
-				std::int64_t first = daily ? midnight + 8 * 3600000 : midnight + 570 * 60000;
-				bool expected = 0 < tradedAt && begin <= first && (daily ? first : tradedAt) <= last && midnight + 571 * 60000 <= tradedAt;
-				attempt = expected ? market::CProviderStatus{ market::HQResult::InvalidData, "empty history for traded session" }
-								   : market::CProviderStatus{ market::HQResult::NoData, "no bars in range" };
+				page = route.m_provider->QueryBars(security, channel, begin, last, &attempt);
+				if (page.empty() && attempt.m_healthy)
+				{
+					// Cumulative volume proves a trade only for a range covering the session from its start.
+					std::int64_t midnight = market::MarketDateIndex(tradedAt) * 86400000 - 8 * 3600000;
+					bool daily = market::Channel::bar_1d == channel;
+					// Daily bars use midnight UTC. Minute bars use exchange-local timestamps.
+					std::int64_t first = daily ? midnight + 8 * 3600000 : midnight + 570 * 60000;
+					bool expected = 0 < tradedAt && begin <= first && (daily ? first : tradedAt) <= last && midnight + 571 * 60000 <= tradedAt;
+					attempt = expected ? market::CProviderStatus{ market::HQResult::InvalidData, "empty history for traded session" }
+									   : market::CProviderStatus{ market::HQResult::NoData, "no bars in range" };
+				}
+			}
+			catch (const std::exception& error)
+			{
+				attempt = { market::HQResult::NetworkError, error.what() };
+			}
+			catch (...)
+			{
+				attempt = { market::HQResult::NetworkError, "bar query threw unknown exception" };
 			}
 			Finish(route, attempt.m_result);
 			if (page.empty())
@@ -358,158 +385,181 @@ namespace provider
 		std::vector<std::pair<int, int>> hongKongSessions;
 		while (m_running)
 		{
-			std::vector<market::CSecurity> securities;
+			try
 			{
-				std::lock_guard<std::mutex> lck(m_state_mutex);
-				if (0 == scanOffset && scanRevision != m_scan_revision)
+				std::vector<market::CSecurity> securities;
 				{
-					scanSecurities.clear();
-					hongKong.clear();
-					for (const auto& security : m_scan_securities)
+					std::lock_guard<std::mutex> lck(m_state_mutex);
+					if (0 == scanOffset && scanRevision != m_scan_revision)
 					{
-						(market::Exchange::hkex == security.m_market ? hongKong : scanSecurities).push_back(security);
+						scanSecurities.clear();
+						hongKong.clear();
+						for (const auto& security : m_scan_securities)
+						{
+							(market::Exchange::hkex == security.m_market ? hongKong : scanSecurities).push_back(security);
+						}
+						scanHandler = m_scan_handler;
+						calendarPath = m_scan_calendar;
+						configured = true;
+						scanRevision = m_scan_revision;
 					}
-					scanHandler = m_scan_handler;
-					calendarPath = m_scan_calendar;
-					configured = true;
-					scanRevision = m_scan_revision;
-				}
-				std::unordered_map<std::string, market::CSecurity> unique;
-				for (const auto& [key, value] : m_subscriptions)
-				{
-					if ((market::Channel::quote == value.m_channel) || (market::Channel::depth == value.m_channel))
+					std::unordered_map<std::string, market::CSecurity> unique;
+					for (const auto& [key, value] : m_subscriptions)
 					{
-						unique.insert_or_assign(value.m_security.String(), value.m_security);
+						if ((market::Channel::quote == value.m_channel) || (market::Channel::depth == value.m_channel))
+						{
+							unique.insert_or_assign(value.m_security.String(), value.m_security);
+						}
 					}
-				}
-				for (const auto& [key, security] : unique)
-				{
-					securities.push_back(security);
-				}
-			}
-			std::int64_t now = NowMs();
-			std::int64_t day = market::MarketDateIndex(now);
-			if (configured && calendarDate != day)
-			{
-				calendarDate = day;
-				mainlandSessions.clear();
-				hongKongSessions.clear();
-				std::chrono::sys_days date{ std::chrono::days{ day } };
-				std::chrono::year_month_day localDate{ date };
-				int dateNumber = static_cast<int>(localDate.year()) * 10000 + static_cast<int>(static_cast<unsigned>(localDate.month())) * 100 + static_cast<int>(static_cast<unsigned>(localDate.day()));
-				datetime::TradingCalendar holidays;
-				const bool loaded = holidays.Load(calendarPath.parent_path() / "system.ini");
-				if (!loaded || !holidays.Covers(date, datetime::Market::Mainland) || !holidays.Covers(date, datetime::Market::HongKong))
-				{
-					CLogger::Write(Level::Error, "market", "Missing or invalid trading calendar for ", dateNumber);
-				}
-				std::ifstream calendar(calendarPath);
-				if (!calendar.is_open())
-				{
-					mainlandSessions = { { 555, 690 }, { 780, 905 } };
-					hongKongSessions = { { 540, 720 }, { 780, 970 } };
-				}
-				int sessionDate = 0;
-				int begin = 0;
-				int end = 0;
-				std::string market;
-				while (calendar >> sessionDate >> market >> begin >> end)
-				{
-					if (dateNumber == sessionDate && 0 <= begin && begin < end && end <= 1440 && ("CN" == market || "HK" == market))
+					for (const auto& [key, security] : unique)
 					{
-						("HK" == market ? hongKongSessions : mainlandSessions).emplace_back(begin, end);
+						securities.push_back(security);
 					}
 				}
-				if (!holidays.IsTradingDay(date, datetime::Market::Mainland))
+				std::int64_t now = NowMs();
+				std::int64_t day = market::MarketDateIndex(now);
+				if (configured && calendarDate != day)
 				{
+					calendarDate = day;
 					mainlandSessions.clear();
-				}
-				if (!holidays.IsTradingDay(date, datetime::Market::HongKong))
-				{
 					hongKongSessions.clear();
+					std::chrono::sys_days date{ std::chrono::days{ day } };
+					std::chrono::year_month_day localDate{ date };
+					int dateNumber = static_cast<int>(localDate.year()) * 10000 + static_cast<int>(static_cast<unsigned>(localDate.month())) * 100 + static_cast<int>(static_cast<unsigned>(localDate.day()));
+					datetime::TradingCalendar holidays;
+					const bool loaded = holidays.Load(calendarPath.parent_path() / "system.ini");
+					if (!loaded || !holidays.Covers(date, datetime::Market::Mainland) || !holidays.Covers(date, datetime::Market::HongKong))
+					{
+						CLogger::Write(Level::Error, "market", "Missing or invalid trading calendar for ", dateNumber);
+					}
+					std::ifstream calendar(calendarPath);
+					if (!calendar.is_open())
+					{
+						mainlandSessions = { { 555, 690 }, { 780, 905 } };
+						hongKongSessions = { { 540, 720 }, { 780, 970 } };
+					}
+					int sessionDate = 0;
+					int begin = 0;
+					int end = 0;
+					std::string market;
+					while (calendar >> sessionDate >> market >> begin >> end)
+					{
+						if (dateNumber == sessionDate && 0 <= begin && begin < end && end <= 1440 && ("CN" == market || "HK" == market))
+						{
+							("HK" == market ? hongKongSessions : mainlandSessions).emplace_back(begin, end);
+						}
+					}
+					if (!holidays.IsTradingDay(date, datetime::Market::Mainland))
+					{
+						mainlandSessions.clear();
+					}
+					if (!holidays.IsTradingDay(date, datetime::Market::HongKong))
+					{
+						hongKongSessions.clear();
+					}
 				}
-			}
-			bool scanHongKong = !hongKong.empty() && InMarketSession(now, hongKongSessions) && nextHongKong <= std::chrono::steady_clock::now();
-			bool scanMainland = scanOffset < scanSecurities.size() && InMarketSession(now, mainlandSessions);
-			if (!scanMainland && 0 != scanOffset)
-			{
-				scanOffset = 0;
-				scanQuotes.clear();
-			}
-			if (scanHongKong || scanMainland)
-			{
-				if (0 != scanOffset && market::MarketDateIndex(scanStarted) != market::MarketDateIndex(NowMs()))
+				bool scanHongKong = !hongKong.empty() && InMarketSession(now, hongKongSessions) && nextHongKong <= std::chrono::steady_clock::now();
+				bool scanMainland = scanOffset < scanSecurities.size() && InMarketSession(now, mainlandSessions);
+				if (!scanMainland && 0 != scanOffset)
 				{
 					scanOffset = 0;
 					scanQuotes.clear();
 				}
-				// Run at most one upstream scan batch between subscription refreshes.
-				if (!securities.empty())
+				if (scanHongKong || scanMainland)
 				{
-					std::size_t count = Poll(securities);
-					std::lock_guard<std::mutex> lock(m_state_mutex);
-					bool complete = count == securities.size();
-					m_status = { complete, complete ? "connected" : "missing, stale or unavailable quotes" };
+					if (0 != scanOffset && market::MarketDateIndex(scanStarted) != market::MarketDateIndex(NowMs()))
+					{
+						scanOffset = 0;
+						scanQuotes.clear();
+					}
+					// Run at most one upstream scan batch between subscription refreshes.
+					if (!securities.empty())
+					{
+						std::size_t count = Poll(securities);
+						std::lock_guard<std::mutex> lock(m_state_mutex);
+						bool complete = count == securities.size();
+						m_status = { complete, complete ? "connected" : "missing, stale or unavailable quotes" };
+					}
+					if (scanHongKong)
+					{
+						std::int64_t started = NowMs();
+						std::vector<market::CQuote> quotes;
+						quotes.reserve(hongKong.size());
+						for (std::size_t hkOffset = 0; hkOffset < hongKong.size() && m_running; hkOffset += 80)
+						{
+							std::size_t hkEnd = (std::min)(hkOffset + 80, hongKong.size());
+							std::vector<market::CSecurity> hkBatch(hongKong.begin() + static_cast<std::ptrdiff_t>(hkOffset),
+								hongKong.begin() + static_cast<std::ptrdiff_t>(hkEnd));
+							Poll(hkBatch, &quotes);
+						}
+						if (m_running && (nullptr != scanHandler))
+						{
+							scanHandler(true, hongKong.size(), started, NowMs(), std::move(quotes));
+						}
+						nextHongKong = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+					}
+					else
+					{
+						if (0 == scanOffset)
+						{
+							scanStarted = NowMs();
+							scanQuotes.reserve(scanSecurities.size());
+						}
+						std::size_t end = (std::min)(scanOffset + 80, scanSecurities.size());
+						std::vector<market::CSecurity> batch(scanSecurities.begin() + scanOffset, scanSecurities.begin() + end);
+						Poll(batch, &scanQuotes);
+						scanOffset = end;
+						if (scanOffset == scanSecurities.size())
+						{
+							scanHandler(false, scanSecurities.size(), scanStarted, NowMs(), std::move(scanQuotes));
+							scanQuotes.clear();
+							scanOffset = 0;
+						}
+					}
+					Wait(std::chrono::milliseconds(800));
+					continue;
 				}
-				if (scanHongKong)
+				if (securities.empty())
 				{
-					std::int64_t started = NowMs();
-					std::vector<market::CQuote> quotes;
-					Poll(hongKong, &quotes);
-					scanHandler(true, hongKong.size(), started, NowMs(), std::move(quotes));
-					nextHongKong = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+					Wait(std::chrono::milliseconds(200));
+					continue;
+				}
+				constexpr std::size_t BatchSize = 1000;
+				std::size_t nSize = securities.size();
+				std::size_t validCount = 0;
+				for (std::size_t nOffset = 0; nSize > nOffset; nOffset += BatchSize)
+				{
+					std::size_t nEnd = (std::min)(nSize, nOffset + BatchSize);
+					std::vector<market::CSecurity> batch(securities.begin() + static_cast<std::ptrdiff_t>(nOffset),
+						securities.begin() + static_cast<std::ptrdiff_t>(nEnd));
+					validCount += Poll(batch);
+				}
+				{
+					std::lock_guard<std::mutex> lck(m_state_mutex);
+					bool bComplete = validCount == nSize;
+					m_status = { bComplete, bComplete ? "connected" : "missing, stale or unavailable quotes" };
+				}
+				if (0 != validCount)
+				{
+					nFailures = 0;
+					Wait(std::chrono::milliseconds(800));
 				}
 				else
 				{
-					if (0 == scanOffset)
-					{
-						scanStarted = NowMs();
-						scanQuotes.reserve(scanSecurities.size());
-					}
-					std::size_t end = (std::min)(scanOffset + 80, scanSecurities.size());
-					std::vector<market::CSecurity> batch(scanSecurities.begin() + scanOffset, scanSecurities.begin() + end);
-					Poll(batch, &scanQuotes);
-					scanOffset = end;
-					if (scanOffset == scanSecurities.size())
-					{
-						scanHandler(false, scanSecurities.size(), scanStarted, NowMs(), std::move(scanQuotes));
-						scanQuotes.clear();
-						scanOffset = 0;
-					}
+					int index = nFailures < 4 ? nFailures : 4;
+					++nFailures;
+					Wait(std::chrono::seconds(waits[index]));
 				}
-				Wait(std::chrono::milliseconds(800));
-				continue;
 			}
-			if (securities.empty())
+			catch (const std::exception& error)
 			{
-				Wait(std::chrono::milliseconds(200));
-				continue;
+				CLogger::Write(Level::Error, "provider", "Provider polling loop exception: ", error.what());
+				Wait(std::chrono::seconds(2));
 			}
-			constexpr std::size_t BatchSize = 1000;
-			std::size_t nSize = securities.size();
-			std::size_t validCount = 0;
-			for (std::size_t nOffset = 0; nSize > nOffset; nOffset += BatchSize)
+			catch (...)
 			{
-				std::size_t nEnd = (std::min)(nSize, nOffset + BatchSize);
-				std::vector<market::CSecurity> batch(securities.begin() + static_cast<std::ptrdiff_t>(nOffset),
-					securities.begin() + static_cast<std::ptrdiff_t>(nEnd));
-				validCount += Poll(batch);
-			}
-			{
-				std::lock_guard<std::mutex> lck(m_state_mutex);
-				bool bComplete = validCount == nSize;
-				m_status = { bComplete, bComplete ? "connected" : "missing, stale or unavailable quotes" };
-			}
-			if (0 != validCount)
-			{
-				nFailures = 0;
-				Wait(std::chrono::milliseconds(800));
-			}
-			else
-			{
-				int index = nFailures < 4 ? nFailures : 4;
-				++nFailures;
-				Wait(std::chrono::seconds(waits[index]));
+				CLogger::Write(Level::Error, "provider", "Provider polling loop threw unknown exception");
+				Wait(std::chrono::seconds(2));
 			}
 		}
 	}
@@ -555,7 +605,27 @@ namespace provider
 				continue;
 			}
 			auto& missing = mIter->second;
-			std::vector<market::CQuoteSnapshot> snapshots = route.m_provider->QueryQuotes(missing);
+			std::vector<market::CQuoteSnapshot> snapshots;
+			bool bRouteFailed = false;
+			try
+			{
+				snapshots = route.m_provider->QueryQuotes(missing);
+			}
+			catch (const std::exception& error)
+			{
+				CLogger::Write(Level::Error, "provider", "QueryQuotes failed: ", error.what());
+				bRouteFailed = true;
+			}
+			catch (...)
+			{
+				CLogger::Write(Level::Error, "provider", "QueryQuotes threw unknown exception");
+				bRouteFailed = true;
+			}
+			if (bRouteFailed)
+			{
+				Finish(route, market::HQResult::NetworkError);
+				continue;
+			}
 			std::unordered_set<std::string> received;
 			for (auto& snapshot : snapshots)
 			{

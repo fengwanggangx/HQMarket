@@ -1,6 +1,7 @@
 #ifndef __CHTTPSERVER_H__
 #define __CHTTPSERVER_H__
 
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -185,11 +186,13 @@ namespace net
 		explicit CHttpServer(int nPort);
 		~CHttpServer() override;
 		int Initialize();
+		void Drain();
 		// Only clear handlers after the HTTP event loop has stopped.
 		void ClearHandlers();
 		void RegisterHandler(HttpMethod method, const std::string& strPath, _TyHandler&& func);
 
 	private:
+		struct CAsyncRequestState;
 		static void Request_Callback(struct evhttp_request* pRequest, void* pArg);
 		static int ParseRequest(struct evhttp_request* pRequest, CHttpRequest& request);
 		void OnRequest(struct evhttp_request* pRequest);
@@ -201,6 +204,10 @@ namespace net
 		struct evhttp* m_http{ nullptr };
 		struct evhttp_bound_socket* m_listener{ nullptr };
 		std::unordered_map<std::string, _TyHandler> m_handlers;
+		std::mutex m_async_mutex;
+		std::condition_variable m_async_cv;
+		std::size_t m_in_flight{ 0 };
+		bool m_draining{ false };
 		std::mutex m_streams_mutex;
 		std::vector<std::weak_ptr<CHttpStream::State>> m_streams;
 	};

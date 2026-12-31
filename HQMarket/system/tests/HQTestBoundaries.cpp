@@ -25,6 +25,9 @@ namespace net
 	{
 	}
 	CHttpServer::~CHttpServer() = default;
+	void CHttpServer::Drain()
+	{
+	}
 	void CHttpServer::RegisterHandler(HttpMethod, const std::string&, _TyHandler&& handler)
 	{
 		CHttpRequest request;
@@ -39,10 +42,17 @@ namespace net
 	{
 		return 123;
 	}
+	_TyConnectionId CNetPool::GetConnectionId(struct bufferevent*) const
+	{
+		return -1;
+	}
 	_TyConnectionId CNetPool::CloseAConnection(_TyConnectionId id)
 	{
 		hqtest::State().m_closed.emplace(id);
 		return id;
+	}
+	void CNetPool::CloseByEventBase(struct event_base*)
+	{
 	}
 	std::uint64_t CNetPool::QueueOverflows()
 	{

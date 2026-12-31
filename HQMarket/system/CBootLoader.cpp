@@ -215,6 +215,7 @@ void CBootLoader::Finalize()
 	}
 	if (nullptr != m_http_server)
 	{
+		m_http_server->Drain();
 		m_http_server->ClearHandlers();
 	}
 	if (nullptr != m_hq_service)

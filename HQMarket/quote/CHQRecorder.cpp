@@ -275,7 +275,7 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars, const std::s
 		if (bars.empty() || !Exec("DELETE FROM hq_bar WHERE symbol=" + Quote(bars.front().m_security.m_code) +
 								  " AND exchange=" + std::to_string(static_cast<int>(bars.front().m_security.m_market)) +
 								  " AND channel=" + std::to_string(static_cast<int>(market::Channel::bar_1m)) +
-								  " AND adjustment IN ('','none') AND begin_time BETWEEN " + std::to_string(start) + " AND " + std::to_string(start + 86399999)))
+								  " AND completed=0 AND adjustment IN ('','none') AND begin_time BETWEEN " + std::to_string(start) + " AND " + std::to_string(start + 86399999)))
 		{
 			m_db->RollBackTransaction();
 			return false;

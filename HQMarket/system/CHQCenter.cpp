@@ -192,13 +192,14 @@ bool CHQCenter::HandleReAuth(net::_TyConnectionId id, const CRequest& req)
 	std::string strToken = req.GetExtraData("token");
 	bool bAccepted = false;
 	{
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 		std::lock_guard<std::mutex> lck(m_sessions_mutex);
-		auto mIter = m_client_tokens.find(strToken);
-		bAccepted = (m_client_tokens.end() != mIter) && (std::chrono::steady_clock::now() < mIter->second);
-		if ((m_client_tokens.end() != mIter) && !bAccepted)
+		std::erase_if(m_client_tokens, [now](const auto& item)
 		{
-			m_client_tokens.erase(mIter);
-		}
+			return now >= item.second;
+		});
+		const auto mIter = m_client_tokens.find(strToken);
+		bAccepted = m_client_tokens.end() != mIter;
 		if (bAccepted)
 		{
 			m_auth_clients.emplace(id);
@@ -247,9 +248,14 @@ bool CHQCenter::Login(net::_TyConnectionId id, const CRequest& req, std::string&
 	strToken = utility::MakeSaltHex();
 	response.SetExtraData("token", strToken);
 	{
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 		std::lock_guard<std::mutex> lck(m_sessions_mutex);
+		std::erase_if(m_client_tokens, [now](const auto& item)
+		{
+			return now >= item.second;
+		});
 		m_auth_clients.emplace(id);
-		m_client_tokens.insert_or_assign(strToken, std::chrono::steady_clock::now() + TokenLifetime);
+		m_client_tokens.insert_or_assign(strToken, now + TokenLifetime);
 	}
 	net::SendRequest(id, response);
 	return true;
@@ -281,7 +287,6 @@ bool CHQCenter::HandleHeartbeat(net::_TyConnectionId id, const CRequest& req)
 		return false;
 	}
 	CRequest response;
-	response.SetType(req.GetType());
 	response.SetId(req.GetId());
 	response.SetType(req.GetType());
 	response.SetExtraData("client_time_ms", std::to_string(clientTime));

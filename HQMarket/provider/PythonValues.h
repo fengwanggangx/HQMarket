@@ -5,6 +5,58 @@
 #include <limits>
 namespace provider
 {
+	class CScopedGil final
+	{
+	public:
+		CScopedGil() : m_state(PyGILState_Ensure())
+		{
+		}
+
+		~CScopedGil()
+		{
+			PyGILState_Release(m_state);
+		}
+
+		CScopedGil(const CScopedGil& arg) = delete;
+		CScopedGil& operator=(const CScopedGil& arg) = delete;
+
+	private:
+		PyGILState_STATE m_state;
+	};
+
+	class CPyObjectGuard final
+	{
+	public:
+		explicit CPyObjectGuard(PyObject* pObject = nullptr) : m_object(pObject)
+		{
+		}
+
+		~CPyObjectGuard()
+		{
+			Py_XDECREF(m_object);
+		}
+
+		CPyObjectGuard(const CPyObjectGuard& arg) = delete;
+		CPyObjectGuard& operator=(const CPyObjectGuard& arg) = delete;
+
+		PyObject* Get() const
+		{
+			return m_object;
+		}
+
+		void Reset(PyObject* pObject = nullptr)
+		{
+			if (pObject != m_object)
+			{
+				Py_XDECREF(m_object);
+				m_object = pObject;
+			}
+		}
+
+	private:
+		PyObject* m_object{ nullptr };
+	};
+
 	inline std::string LogPythonFailure(const char* source)
 	{
 		if (nullptr == PyErr_Occurred())
@@ -45,6 +97,21 @@ namespace provider
 		PyObject* value = PyDict_GetItemString(row, name);
 		if (nullptr == value)
 		{
+			return 0;
+		}
+		if ((0 == scale) && (0 != PyLong_Check(value)) && (0 == PyBool_Check(value)))
+		{
+			int overflow = 0;
+			long long exact = PyLong_AsLongLongAndOverflow(value, &overflow);
+			if ((0 == overflow) && ((-1 != exact) || (nullptr == PyErr_Occurred())))
+			{
+				if (nullptr != available)
+				{
+					*available = true;
+				}
+				return static_cast<std::int64_t>(exact);
+			}
+			PyErr_Clear();
 			return 0;
 		}
 		PyObject* number = PyNumber_Float(value);

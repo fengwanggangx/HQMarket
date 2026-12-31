@@ -150,6 +150,7 @@ namespace db
 		int nRet = mysql_query(m_db, strSQL.c_str());
 		if (0 != nRet)
 		{
+			CLogger::Write(Level::Error, "database", "MySQL query failed: ", mysql_error(m_db));
 			return s_table;
 		}
 
@@ -215,6 +216,7 @@ namespace db
 		int nRet = mysql_query(m_db, strSQL.c_str());
 		if (0 != nRet)
 		{
+			CLogger::Write(Level::Error, "database", "MySQL update failed: ", mysql_error(m_db));
 		}
 		return nRet;
 	}

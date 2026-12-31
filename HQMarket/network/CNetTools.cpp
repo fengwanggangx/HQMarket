@@ -22,11 +22,7 @@ namespace net
 
 	net::_TyConnectionId GetConnectionId(struct bufferevent* pEvent)
 	{
-		if (nullptr == pEvent)
-		{
-			return -1;
-		}
-		return bufferevent_getfd(pEvent);
+		return CNetPool::InstancePtr()->GetConnectionId(pEvent);
 	}
 
 	std::size_t BufferEventReader(struct bufferevent* pEvent, std::vector<char>& buffer)
@@ -90,8 +86,8 @@ namespace net
 
 	bool SendRequest(struct bufferevent* pEvent, const CRequest& request)
 	{
-		_TyConnectionId id = bufferevent_getfd(pEvent);
-		return SendRequest(id, request);
+		_TyConnectionId id = GetConnectionId(pEvent);
+		return 0 <= id && SendRequest(id, request);
 	}
 
 	void SetError(CRequest& request, int code, const std::string& message)

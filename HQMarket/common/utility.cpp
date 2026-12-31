@@ -114,15 +114,18 @@ namespace utility
 				nStart = i + 1;
 			}
 		}
-		if (n < sz)
+		if (bEmpty || (nStart < nLength))
 		{
-			v.at(n) = std::string_view(p + nStart, nLength - nStart);
+			if (n < sz)
+			{
+				v.at(n) = std::string_view(p + nStart, nLength - nStart);
+			}
+			else
+			{
+				v.emplace_back(p + nStart, nLength - nStart);
+			}
+			++n;
 		}
-		else
-		{
-			v.emplace_back(p + nStart, nLength - nStart);
-		}
-		++n;
 		if (n < sz)
 		{
 			v.resize(n);

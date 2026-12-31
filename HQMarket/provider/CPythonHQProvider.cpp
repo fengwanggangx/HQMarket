@@ -86,25 +86,42 @@ namespace provider
 		return m_name;
 	}
 
+	void* CPythonHQProvider::AcquireProviderLockedGil() const
+	{
+		std::lock_guard<std::mutex> lck(m_state_mutex);
+		if (nullptr == m_provider)
+		{
+			return nullptr;
+		}
+		Py_INCREF(static_cast<PyObject*>(m_provider));
+		return m_provider;
+	}
+
 	bool CPythonHQProvider::Initialize()
 	{
-		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* module = PyImport_ImportModule(m_module);
-		PyObject* type = nullptr != module ? PyObject_GetAttrString(module, m_type) : nullptr;
-		PyObject* instance = nullptr != type ? PyObject_CallNoArgs(type) : nullptr;
-		bool bOk = nullptr != instance;
+		bool bOk = false;
 		std::string failure;
-		if (!bOk)
 		{
-			failure = LogPythonFailure(Name());
+			CScopedGil gil;
+			CPyObjectGuard module(PyImport_ImportModule(m_module));
+			CPyObjectGuard type(nullptr != module.Get() ? PyObject_GetAttrString(module.Get(), m_type) : nullptr);
+			PyObject* instance = nullptr != type.Get() ? PyObject_CallNoArgs(type.Get()) : nullptr;
+			bOk = nullptr != instance;
+			if (!bOk)
+			{
+				failure = LogPythonFailure(Name());
+			}
+			else
+			{
+				PyObject* previous = nullptr;
+				{
+					std::lock_guard<std::mutex> lck(m_state_mutex);
+					previous = static_cast<PyObject*>(m_provider);
+					m_provider = instance;
+				}
+				Py_XDECREF(previous);
+			}
 		}
-		Py_XDECREF(type);
-		Py_XDECREF(module);
-		if (bOk)
-		{
-			m_provider = instance;
-		}
-		PyGILState_Release(gil);
 		if (!bOk)
 		{
 			SetStatus({ false, failure });
@@ -137,7 +154,7 @@ namespace provider
 	{
 		std::vector<market::CBar> bars;
 
-		if (((market::Channel::bar_1d != channel) && (market::Channel::bar_1m != channel)) || (nullptr == m_provider))
+		if ((market::Channel::bar_1d != channel) && (market::Channel::bar_1m != channel))
 		{
 			if (nullptr != queryStatus)
 			{
@@ -148,70 +165,79 @@ namespace provider
 		bool bMinute = market::Channel::bar_1m == channel;
 		std::string begin = bMinute ? DateTimeString(nBeginTime) : DateString(nBeginTime);
 		std::string end = bMinute ? DateTimeString(nEndTime) : DateString(nEndTime);
-		PyGILState_STATE gil = PyGILState_Ensure();
-		std::string strExchange = market::GetMarketString(security.m_market);
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), bMinute ? "minute_bars" : "daily_bars", "sssss",
-			security.m_code.c_str(), begin.c_str(), end.c_str(), "", strExchange.c_str());
-		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
 		market::CProviderStatus status;
-		bool validRow = false;
-		if (bOk)
 		{
-			for (Py_ssize_t i = 0; i < PyList_Size(result); ++i)
+			CScopedGil gil;
+			CPyObjectGuard provider(static_cast<PyObject*>(AcquireProviderLockedGil()));
+			if (nullptr == provider.Get())
 			{
-				PyObject* row = PyList_GetItem(result, i);
-				if (0 == PyDict_Check(row))
+				if (nullptr != queryStatus)
 				{
-					continue;
+					*queryStatus = { market::HQResult::Unsupported, "history provider unavailable for this request" };
 				}
-				market::CBar bar;
-				bar.m_security = security;
-				bar.m_channel = channel;
-				bar.m_begin_time = DateMilliseconds(String(row, "date").c_str());
-				bar.m_open_price = Fixed(row, "open", 4);
-				bar.m_high_price = Fixed(row, "high", 4);
-				bar.m_low_price = Fixed(row, "low", 4);
-				bar.m_close_price = Fixed(row, "close", 4);
-				if (0 >= bar.m_open_price || 0 >= bar.m_high_price ||
-					0 >= bar.m_low_price || 0 >= bar.m_close_price)
+				return bars;
+			}
+			std::string strExchange = market::GetMarketString(security.m_market);
+			CPyObjectGuard result(PyObject_CallMethod(provider.Get(), bMinute ? "minute_bars" : "daily_bars", "sssss",
+				security.m_code.c_str(), begin.c_str(), end.c_str(), "", strExchange.c_str()));
+			bool bOk = (nullptr != result.Get()) && (0 != PyList_Check(result.Get()));
+			bool validRow = false;
+			if (bOk)
+			{
+				for (Py_ssize_t i = 0; i < PyList_Size(result.Get()); ++i)
 				{
-					continue;
+					PyObject* row = PyList_GetItem(result.Get(), i);
+					if (0 == PyDict_Check(row))
+					{
+						continue;
+					}
+					market::CBar bar;
+					bar.m_security = security;
+					bar.m_channel = channel;
+					bar.m_begin_time = DateMilliseconds(String(row, "date").c_str());
+					bar.m_open_price = Fixed(row, "open", 4);
+					bar.m_high_price = Fixed(row, "high", 4);
+					bar.m_low_price = Fixed(row, "low", 4);
+					bar.m_close_price = Fixed(row, "close", 4);
+					if (0 >= bar.m_open_price || 0 >= bar.m_high_price ||
+						0 >= bar.m_low_price || 0 >= bar.m_close_price)
+					{
+						continue;
+					}
+					bool hasVolume = false;
+					bar.m_volume = Fixed(row, "volume", 0, &hasVolume);
+					bar.m_turnover = Fixed(row, "turnover", 2, &bar.m_hasTurnover);
+					bar.m_source = Name();
+					if (!hasVolume || bar.m_volume < 0 || bar.m_high_price < std::max(bar.m_open_price, bar.m_close_price) || bar.m_low_price > std::min(bar.m_open_price, bar.m_close_price))
+					{
+						continue;
+					}
+					if (0 >= bar.m_begin_time)
+					{
+						continue;
+					}
+					validRow = true;
+					if (bar.m_begin_time < nBeginTime || nEndTime < bar.m_begin_time)
+					{
+						continue;
+					}
+					PyObject* completed = PyDict_GetItemString(row, "completed");
+					bar.m_completed = (nullptr != completed) && PyBool_Check(completed) && (1 == PyObject_IsTrue(completed));
+					bar.m_end_time = Fixed(row, "end_time_ms", 0);
+					bar.m_basis_version = String(row, "basis_version");
+					bar.m_data_version = static_cast<std::uint64_t>(std::max<std::int64_t>(0, Fixed(row, "data_version", 0)));
+					bars.emplace_back(std::move(bar));
 				}
-				bool hasVolume = false;
-				bar.m_volume = Fixed(row, "volume", 0, &hasVolume);
-				bar.m_turnover = Fixed(row, "turnover", 2, &bar.m_hasTurnover);
-				bar.m_source = Name();
-				if (!hasVolume || bar.m_volume < 0 || bar.m_high_price < std::max(bar.m_open_price, bar.m_close_price) || bar.m_low_price > std::min(bar.m_open_price, bar.m_close_price))
-				{
-					continue;
-				}
-				if (0 >= bar.m_begin_time)
-				{
-					continue;
-				}
-				validRow = true;
-				if (bar.m_begin_time < nBeginTime || nEndTime < bar.m_begin_time)
-				{
-					continue;
-				}
-				PyObject* completed = PyDict_GetItemString(row, "completed");
-				bar.m_completed = (nullptr != completed) && PyBool_Check(completed) && (1 == PyObject_IsTrue(completed));
-				bar.m_end_time = Fixed(row, "end_time_ms", 0);
-				bar.m_basis_version = String(row, "basis_version");
-				bar.m_data_version = static_cast<std::uint64_t>(std::max<std::int64_t>(0, Fixed(row, "data_version", 0)));
-				bars.emplace_back(std::move(bar));
+			}
+			if (!bOk || (!validRow && 0 < PyList_Size(result.Get())))
+			{
+				status = HistoryFailure(Name());
+			}
+			else
+			{
+				status = { bars.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };
 			}
 		}
-		if (!bOk || (!validRow && 0 < PyList_Size(result)))
-		{
-			status = HistoryFailure(Name());
-		}
-		else
-		{
-			status = { bars.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };
-		}
-		Py_XDECREF(result);
-		PyGILState_Release(gil);
 		if (nullptr != queryStatus)
 		{
 			*queryStatus = status;
@@ -233,29 +259,43 @@ namespace provider
 	std::vector<market::CQuoteSnapshot> CPythonHQProvider::QueryQuotes(const std::vector<market::CSecurity>& securities)
 	{
 		std::vector<market::CQuoteSnapshot> snapshots;
-		if (nullptr == m_provider || securities.empty())
+		if (securities.empty())
 		{
 			return snapshots;
 		}
-		PyGILState_STATE gil = PyGILState_Ensure();
+		CScopedGil gil;
+		CPyObjectGuard provider(static_cast<PyObject*>(AcquireProviderLockedGil()));
+		if (nullptr == provider.Get())
+		{
+			return snapshots;
+		}
 		std::unordered_map<std::string, market::CSecurity> securityByKey;
 		securityByKey.reserve(securities.size());
-		PyObject* list = PyList_New(static_cast<Py_ssize_t>(securities.size()));
+		CPyObjectGuard list(PyList_New(static_cast<Py_ssize_t>(securities.size())));
+		if (nullptr == list.Get())
+		{
+			LogPythonFailure(Name());
+			return snapshots;
+		}
 		for (std::size_t i = 0; i < securities.size(); ++i)
 		{
 			securityByKey.emplace(securities[i].m_code + ":" + market::GetMarketString(securities[i].m_market), securities[i]);
 			PyObject* item = Py_BuildValue("{s:s,s:s}", "symbol", securities[i].m_code.c_str(), "exchange",
 				market::GetMarketString(securities[i].m_market).c_str());
-			PyList_SET_ITEM(list, static_cast<Py_ssize_t>(i), item);
+			if (nullptr == item)
+			{
+				LogPythonFailure(Name());
+				return snapshots;
+			}
+			PyList_SET_ITEM(list.Get(), static_cast<Py_ssize_t>(i), item);
 		}
-		PyObject* result = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "quotes", "O", list);
-		Py_DECREF(list);
-		bool bOk = (nullptr != result) && (0 != PyList_Check(result));
+		CPyObjectGuard result(PyObject_CallMethod(provider.Get(), "quotes", "O", list.Get()));
+		bool bOk = (nullptr != result.Get()) && (0 != PyList_Check(result.Get()));
 		if (bOk)
 		{
-			for (Py_ssize_t i = 0; i < PyList_Size(result); ++i)
+			for (Py_ssize_t i = 0; i < PyList_Size(result.Get()); ++i)
 			{
-				PyObject* row = PyList_GetItem(result, i);
+				PyObject* row = PyList_GetItem(result.Get(), i);
 				if (0 == PyDict_Check(row))
 				{
 					continue;
@@ -311,26 +351,30 @@ namespace provider
 		{
 			LogPythonFailure(Name());
 		}
-		Py_XDECREF(result);
-		PyGILState_Release(gil);
 		return snapshots;
 	}
 
 	std::vector<market::CIntradayPoint> CPythonHQProvider::QueryIntraday(const market::CSecurity& security, std::int64_t begin, std::int64_t end, market::CProviderStatus& status)
 	{
 		std::vector<market::CIntradayPoint> points;
-		PyGILState_STATE gil = PyGILState_Ensure();
-		PyObject* rows = PyObject_CallMethod(static_cast<PyObject*>(m_provider), "intraday", "ssss",
-			security.m_code.c_str(), DateTimeString(begin).c_str(), DateTimeString(end).c_str(), market::GetMarketString(security.m_market).c_str());
-		if (nullptr == rows || 0 == PyList_Check(rows))
+		CScopedGil gil;
+		CPyObjectGuard provider(static_cast<PyObject*>(AcquireProviderLockedGil()));
+		if (nullptr == provider.Get())
+		{
+			status = { market::HQResult::Unsupported, "intraday provider unavailable for this request" };
+			return points;
+		}
+		CPyObjectGuard rows(PyObject_CallMethod(provider.Get(), "intraday", "ssss",
+			security.m_code.c_str(), DateTimeString(begin).c_str(), DateTimeString(end).c_str(), market::GetMarketString(security.m_market).c_str()));
+		if (nullptr == rows.Get() || 0 == PyList_Check(rows.Get()))
 		{
 			status = HistoryFailure(Name());
 		}
 		else
 		{
-			for (Py_ssize_t index = 0; index < PyList_Size(rows); ++index)
+			for (Py_ssize_t index = 0; index < PyList_Size(rows.Get()); ++index)
 			{
-				PyObject* row = PyList_GetItem(rows, index);
+				PyObject* row = PyList_GetItem(rows.Get(), index);
 				if (0 == PyDict_Check(row))
 				{
 					continue;
@@ -345,22 +389,25 @@ namespace provider
 			}
 			status = { points.empty() ? market::HQResult::NoData : market::HQResult::Success, Name() };
 		}
-		Py_XDECREF(rows);
-		PyGILState_Release(gil);
 		return points;
 	}
 
 	void CPythonHQProvider::Stop()
 	{
-		std::lock_guard<std::mutex> lck(m_state_mutex);
-		if ((nullptr == m_provider) || (0 == Py_IsInitialized()))
+		void* pProvider = nullptr;
+		{
+			std::lock_guard<std::mutex> lck(m_state_mutex);
+			pProvider = m_provider;
+			m_provider = nullptr;
+		}
+		if ((nullptr == pProvider) || (0 == Py_IsInitialized()))
 		{
 			return;
 		}
-		PyGILState_STATE gil = PyGILState_Ensure();
-		Py_DECREF(static_cast<PyObject*>(m_provider));
-		m_provider = nullptr;
-		PyGILState_Release(gil);
+		{
+			CScopedGil gil;
+			Py_DECREF(static_cast<PyObject*>(pProvider));
+		}
 		SetStatus({ false, "stopped" });
 	}
 } // namespace provider

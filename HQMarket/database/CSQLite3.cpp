@@ -32,6 +32,7 @@ namespace db
 			return nRet;
 		}
 
+		sqlite3_busy_timeout(pDB, 5000);
 		m_db = pDB;
 		return SQLITE_OK;
 	}

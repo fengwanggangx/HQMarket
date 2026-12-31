@@ -139,6 +139,7 @@ private:
 	std::shared_mutex m_history_lifetime_mutex;
 	std::array<std::mutex, 64> m_history_locks;
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_history_refreshes;
+	mutable std::mutex m_handler_mutex;
 	_TyQuoteHandler m_quote_handler;
 	_TyDepthHandler m_depth_handler;
 };

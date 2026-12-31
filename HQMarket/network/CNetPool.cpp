@@ -16,6 +16,23 @@ namespace net
 	{
 		constexpr std::size_t MaxQueuedBytes = 16 * 1024 * 1024;
 		std::atomic<std::uint64_t> queueOverflows{ 0 };
+
+		void ReleaseBufferEvent(struct bufferevent* pEvent)
+		{
+			if (nullptr == pEvent)
+			{
+				return;
+			}
+			bufferevent_disable(pEvent, EV_READ | EV_WRITE);
+			evbuffer_drain(bufferevent_get_input(pEvent), -1);
+			evbuffer_drain(bufferevent_get_output(pEvent), -1);
+			bufferevent_free(pEvent);
+		}
+
+		void DeferredRelease_Callback(evutil_socket_t, short, void* pArg)
+		{
+			ReleaseBufferEvent(static_cast<struct bufferevent*>(pArg));
+		}
 	} // namespace
 
 	std::uint64_t CNetPool::QueueOverflows()
@@ -25,7 +42,8 @@ namespace net
 
 	struct CNetInfo
 	{
-		_TyConnectionId m_fd{ -1 };
+		_TyConnectionId m_id{ -1 };
+		evutil_socket_t m_fd{ -1 };
 
 		int m_port{ -1 };
 		std::string m_address;
@@ -36,10 +54,11 @@ namespace net
 
 		void Empty()
 		{
+			m_id = -1;
 			m_fd = -1;
 			if (nullptr != m_event)
 			{
-				bufferevent_free(m_event);
+				ReleaseBufferEvent(m_event);
 				m_event = nullptr;
 			}
 
@@ -64,27 +83,36 @@ namespace net
 	{
 	}
 
-	bool CNetPool::RegisterAConnection(_TyConnectionId id, struct bufferevent* pEvent, struct sockaddr* pAddr)
+	_TyConnectionId CNetPool::GetConnectionId(struct bufferevent* pEvent) const
+	{
+		if (nullptr == pEvent)
+		{
+			return -1;
+		}
+		std::shared_lock<std::shared_mutex> lock(m_pool_mutex);
+		const auto mIter = m_event_ids.find(pEvent);
+		return m_event_ids.end() == mIter ? -1 : mIter->second;
+	}
+
+	_TyConnectionId CNetPool::RegisterAConnection(evutil_socket_t fd, struct bufferevent* pEvent, struct sockaddr* pAddr)
 	{
 		if ((nullptr == pAddr) || (nullptr == pEvent))
 		{
-			return false;
+			return -1;
 		}
 
-		std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
-		auto [mIter, bInserted] = m_pool.try_emplace(id, nullptr);
-		CNetInfo* pInfo = mIter->second.get();
-		if (bInserted)
-		{
-			mIter->second = std::make_unique<CNetInfo>();
-			pInfo = mIter->second.get();
-		}
-		pInfo->Empty();
-		pInfo->m_fd = id;
+		_TyConnectionId id = m_next_id.fetch_add(1, std::memory_order_relaxed);
+		std::unique_ptr<CNetInfo> pInfo = std::make_unique<CNetInfo>();
+		pInfo->m_id = id;
+		pInfo->m_fd = fd;
 		pInfo->m_event = pEvent;
 		SockAddrSafeCopy(pInfo->m_addr, *pAddr);
 		ParseSockAddr(pInfo->m_address, pInfo->m_port, *pAddr);
-		return true;
+
+		std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
+		m_pool.emplace(id, std::move(pInfo));
+		m_event_ids.insert_or_assign(pEvent, id);
+		return id;
 	}
 
 	_TyConnectionId CNetPool::RegisterAConnection(struct bufferevent* pEvent)
@@ -93,48 +121,48 @@ namespace net
 		{
 			return -1;
 		}
-		_TyConnectionId id = bufferevent_getfd(pEvent);
+		evutil_socket_t fd = bufferevent_getfd(pEvent);
 
 		sockaddr_storage addr{};
 		ev_socklen_t nLen = sizeof(addr);
-		if (0 != getpeername(id, reinterpret_cast<sockaddr*>(&addr), &nLen))
+		if (0 != getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &nLen))
 		{
 			return -1;
 		}
 
-		RegisterAConnection(id, pEvent, &addr);
-		return id;
+		if (nullptr == RegisterAConnection(fd, pEvent, &addr))
+		{
+			return -1;
+		}
+		return GetConnectionId(pEvent);
 	}
 
-	struct bufferevent* CNetPool::RegisterAConnection(_TyConnectionId id, struct bufferevent* pEvent, struct sockaddr_storage* pAddr)
+	struct bufferevent* CNetPool::RegisterAConnection(evutil_socket_t fd, struct bufferevent* pEvent, struct sockaddr_storage* pAddr)
 	{
 		if ((nullptr == pAddr) || (nullptr == pEvent))
 		{
 			return nullptr;
 		}
 
-		std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
-		auto [mIter, bInserted] = m_pool.try_emplace(id, nullptr);
-		CNetInfo* pInfo = mIter->second.get();
-		if (bInserted)
-		{
-			mIter->second = std::make_unique<CNetInfo>();
-			pInfo = mIter->second.get();
-		}
-		pInfo->Empty();
-		pInfo->m_fd = id;
+		_TyConnectionId id = m_next_id.fetch_add(1, std::memory_order_relaxed);
+		std::unique_ptr<CNetInfo> pInfo = std::make_unique<CNetInfo>();
+		pInfo->m_id = id;
+		pInfo->m_fd = fd;
 		pInfo->m_event = pEvent;
-		memset(&pInfo->m_addr, 0, sizeof(pInfo->m_addr)); // 初始化目标结构体（可选但安全）
 		memcpy(&pInfo->m_addr, pAddr, sizeof(*pAddr));
 		ParseSockAddr(pInfo->m_address, pInfo->m_port, *pAddr);
+
+		std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
+		m_pool.emplace(id, std::move(pInfo));
+		m_event_ids.insert_or_assign(pEvent, id);
 		return pEvent;
 	}
 
-	struct bufferevent* CNetPool::RegisterConnect(_TyConnectionId id, struct event_base* pNet, struct sockaddr* pAddr, int nLength, bufferevent_data_cb readcb, bufferevent_data_cb writecb, bufferevent_event_cb eventcb, void* cbarg)
+	struct bufferevent* CNetPool::RegisterConnect(evutil_socket_t fd, struct event_base* pNet, struct sockaddr* pAddr, int nLength, bufferevent_data_cb readcb, bufferevent_data_cb writecb, bufferevent_event_cb eventcb, void* cbarg)
 	{
 		if (!CheckSockAddress(pAddr, nLength))
 		{
-			evutil_closesocket(id);
+			evutil_closesocket(fd);
 			return nullptr;
 		}
 
@@ -144,25 +172,25 @@ namespace net
 			nOptions |= BEV_OPT_THREADSAFE;
 		}
 
-		struct bufferevent* pBuffer = bufferevent_socket_new(pNet, id, nOptions);
+		struct bufferevent* pBuffer = bufferevent_socket_new(pNet, fd, nOptions);
 		if (nullptr == pBuffer)
 		{
 			CLogger::Write(Level::Error, "network", "Failed to create bufferevent");
-			evutil_closesocket(id);
+			evutil_closesocket(fd);
 			return nullptr;
 		}
 
 		bufferevent_setcb(pBuffer, readcb, writecb, eventcb, cbarg);
-		bufferevent_enable(pBuffer, EV_READ | EV_WRITE);
-		if (!RegisterAConnection(id, pBuffer, pAddr))
+		if (0 > RegisterAConnection(fd, pBuffer, pAddr))
 		{
 			bufferevent_free(pBuffer);
 			return nullptr;
 		}
+		bufferevent_enable(pBuffer, EV_READ | EV_WRITE);
 		return pBuffer;
 	}
 
-	bool CNetPool::CloseAConnection(CNetInfo& info)
+	bool CNetPool::CloseAConnection(CNetInfo& info, bool bDeferFree)
 	{
 		struct bufferevent* pEvent = info.m_event;
 		if (nullptr == pEvent)
@@ -170,14 +198,18 @@ namespace net
 			return false;
 		}
 
-		bufferevent_disable(pEvent, EV_READ | EV_WRITE);
-
-		// 清空缓冲区
-		evbuffer_drain(bufferevent_get_input(pEvent), -1);
-		evbuffer_drain(bufferevent_get_output(pEvent), -1);
-
-		bufferevent_free(pEvent);
 		info.m_event = nullptr;
+		if (bDeferFree)
+		{
+			struct event_base* pBase = bufferevent_get_base(pEvent);
+			timeval immediate{ 0, 0 };
+			if ((nullptr != pBase) && (0 == event_base_once(pBase, -1, EV_TIMEOUT, DeferredRelease_Callback, pEvent, &immediate)))
+			{
+				return true;
+			}
+		}
+
+		ReleaseBufferEvent(pEvent);
 		return true;
 	}
 
@@ -193,9 +225,13 @@ namespace net
 			}
 			pInfo = std::move(mIter->second);
 			m_pool.erase(mIter);
+			if ((nullptr != pInfo) && (nullptr != pInfo->m_event))
+			{
+				m_event_ids.erase(pInfo->m_event);
+			}
 		}
 
-		CloseAConnection(*pInfo);
+		CloseAConnection(*pInfo, true);
 		return id;
 	}
 
@@ -210,25 +246,56 @@ namespace net
 		_TyConnectionId id = -1;
 		{
 			std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
-			auto mIter = m_pool.begin();
-			for (; mIter != m_pool.end(); ++mIter)
-			{
-				if (mIter->second->m_event == pEvent)
-				{
-					break;
-				}
-			}
-			if (mIter == m_pool.end())
+			auto idIter = m_event_ids.find(pEvent);
+			if (m_event_ids.end() == idIter)
 			{
 				return -1;
 			}
-			id = mIter->first;
+			id = idIter->second;
+			m_event_ids.erase(idIter);
+			auto mIter = m_pool.find(id);
+			if (m_pool.end() == mIter)
+			{
+				return -1;
+			}
 			pInfo = std::move(mIter->second);
 			m_pool.erase(mIter);
 		}
 
-		CloseAConnection(*pInfo);
+		CloseAConnection(*pInfo, false);
 		return id;
+	}
+
+	void CNetPool::CloseByEventBase(struct event_base* pBase)
+	{
+		if (nullptr == pBase)
+		{
+			return;
+		}
+		std::vector<std::unique_ptr<CNetInfo>> closing;
+		{
+			std::unique_lock<std::shared_mutex> lock(m_pool_mutex);
+			for (auto mIter = m_pool.begin(); m_pool.end() != mIter;)
+			{
+				if ((nullptr != mIter->second) && (nullptr != mIter->second->m_event) && (pBase == bufferevent_get_base(mIter->second->m_event)))
+				{
+					m_event_ids.erase(mIter->second->m_event);
+					closing.emplace_back(std::move(mIter->second));
+					mIter = m_pool.erase(mIter);
+				}
+				else
+				{
+					++mIter;
+				}
+			}
+		}
+		for (auto& info : closing)
+		{
+			if (nullptr != info)
+			{
+				CloseAConnection(*info, false);
+			}
+		}
 	}
 
 	std::pair<RecvFrameResult, std::vector<std::string>> CNetPool::GetRecvFrames(_TyConnectionId id, struct bufferevent* pEvent, const char* data, std::size_t nLength)

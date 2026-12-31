@@ -1,5 +1,6 @@
 """Read-only 5/20 SMA audit of confirmed mainland bars, independent of order routing."""
 import argparse
+import configparser
 import datetime as dt
 from pathlib import Path
 import sqlite3
@@ -10,6 +11,16 @@ DAY = 86400000
 EPOCH = dt.date(1970, 1, 1)
 
 
+def _resolve_sqlite_path(root):
+    parser = configparser.ConfigParser()
+    parser.read(root / "ini" / "system.ini", encoding="utf-8")
+    sqlite_name = parser.get("System", "hq_sqlite", fallback="hqmarket.db").strip() or "hqmarket.db"
+    sqlite_path = Path(sqlite_name)
+    if not sqlite_path.is_absolute():
+        sqlite_path = root / "data" / sqlite_path
+    return sqlite_path
+
+
 def replay(root, date):
     cal = TradingCalendar.load(root)
     if not cal.is_open(date):
@@ -18,7 +29,7 @@ def replay(root, date):
     for _ in range(20):
         sessions.append(cal.previous(sessions[-1]))
     stamps = [(day - EPOCH).days * DAY for day in sessions]
-    db = sqlite3.connect((root / "data/hqmarket.db").as_uri() + "?mode=ro", uri=True)
+    db = sqlite3.connect(_resolve_sqlite_path(root).as_uri() + "?mode=ro", uri=True)
     groups = {}
     for code, market, start, close, scale in db.execute("""
         SELECT symbol,exchange,begin_time,close,price_scale FROM hq_bar

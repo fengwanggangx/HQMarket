@@ -16,6 +16,7 @@ namespace provider
 
 	protected:
 		CPythonHQProvider(const char* name, const char* module, const char* type);
+		void* AcquireProviderLockedGil() const;
 		void SetStatus(market::CProviderStatus status);
 		mutable std::mutex m_state_mutex;
 		void* m_provider{ nullptr };

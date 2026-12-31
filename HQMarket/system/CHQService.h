@@ -82,6 +82,7 @@ private:
 	std::uint64_t m_bar_timer{ 0 };
 	datetime::TradingCalendar m_bar_calendar;
 	std::atomic_uint64_t m_depth_sequence{ 0 };
+	mutable std::mutex m_reply_mutex;
 	_TyReplyHandler m_handler_reply;
 	_TyBroadcastHandler m_broadcastHandler;
 	CPythonRuntime* m_python_runtime{ nullptr }; // Borrowed from BootLoader; providers stop before Python finalizes.

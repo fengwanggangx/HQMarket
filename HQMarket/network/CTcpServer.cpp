@@ -13,7 +13,16 @@
 
 namespace net
 {
-	CTcpServer::~CTcpServer() = default;
+	CTcpServer::~CTcpServer()
+	{
+		Drain();
+		if (nullptr != m_listener)
+		{
+			evconnlistener_free(m_listener);
+			m_listener = nullptr;
+		}
+		CNetPool::InstancePtr()->CloseByEventBase(GetNet());
+	}
 
 	CTcpServer::CTcpServer(int nPort) : m_port(nPort), m_dispatcher(std::make_unique<_TyDistributor>())
 	{
@@ -23,14 +32,15 @@ namespace net
 	{
 	}
 
-	void CTcpServer::OnConnAccept(struct evconnlistener* pListener, _TyConnectionId id, struct sockaddr* pAddr, int nLength)
+	void CTcpServer::OnConnAccept(struct evconnlistener* pListener, evutil_socket_t fd, struct sockaddr* pAddr, int nLength)
 	{
 		if (nullptr == GetNet())
 		{
+			evutil_closesocket(fd);
 			return;
 		}
 
-		struct bufferevent* pBuffer = CNetPool::InstancePtr()->RegisterConnect(id, GetNet(), pAddr, nLength, CTcpServer::Read_Callback, nullptr, CTcpServer::Event_Callback, this);
+		struct bufferevent* pBuffer = CNetPool::InstancePtr()->RegisterConnect(fd, GetNet(), pAddr, nLength, CTcpServer::Read_Callback, nullptr, CTcpServer::Event_Callback, this);
 		if (nullptr != pBuffer)
 		{
 			timeval readTimeout{ 20, 0 };
@@ -89,7 +99,7 @@ namespace net
 		{
 			return -1;
 		}
-		struct evconnlistener* pListener = evconnlistener_new_bind(
+		m_listener = evconnlistener_new_bind(
 			GetNet(),
 			CTcpServer::ConnAccept_Callback,
 			this,
@@ -98,11 +108,11 @@ namespace net
 			(struct sockaddr*)&svr,
 			sizeof(svr));
 
-		if (nullptr == pListener)
+		if (nullptr == m_listener)
 		{
 			return -1;
 		}
-		// evconnlistener_set_error_cb(pListener, ListenerErrorCallback);
+		// evconnlistener_set_error_cb(m_listener, ListenerErrorCallback);
 		return 0;
 	}
 

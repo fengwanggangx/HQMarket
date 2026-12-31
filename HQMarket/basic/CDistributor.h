@@ -33,25 +33,24 @@ public:
 			{
 				return;
 			}
-			RemoveCompletedTasks();
 			if constexpr (IsContainer<_Ty>)
 			{
-				{
-					std::unique_lock<std::shared_mutex> lock(m_data_mutex);
-					m_cache.reserve(m_cache.size() + data.size());
-					m_cache.insert(m_cache.end(), std::make_move_iterator(data.begin()),
-						std::make_move_iterator(data.end()));
-				}
+				m_cache.reserve(m_cache.size() + data.size());
+				m_cache.insert(m_cache.end(), std::make_move_iterator(data.begin()),
+					std::make_move_iterator(data.end()));
 			}
 			else
 			{
-				std::unique_lock<std::shared_mutex> lock(m_data_mutex);
 				m_cache.emplace_back(std::move(data));
 			}
-			m_tasks.emplace_back(ThreadPoolPtr->PushTask(task_priority::em_normal, 0, [this]()
+			if (!m_scheduled)
 			{
-				return AsyncExecute();
-			}));
+				m_task = ThreadPoolPtr->PushTask(task_priority::em_normal, 0, [this]()
+				{
+					Drain();
+				});
+				m_scheduled = true;
+			}
 		}
 		else
 		{
@@ -70,13 +69,13 @@ public:
 		// 等待所有任务结束，避免异步任务捕获的资源在断线释放后失效。
 		if constexpr (bAsyn)
 		{
-			std::vector<std::future<int>> tasks;
+			std::shared_future<void> task;
 			{
 				std::lock_guard<std::mutex> lock(m_tasks_mutex);
 				m_stopping = true;
-				tasks.swap(m_tasks);
+				task = m_task;
 			}
-			for (auto& task : tasks)
+			if (task.valid())
 			{
 				task.wait();
 			}
@@ -90,24 +89,25 @@ public:
 	}
 
 private:
-	void RemoveCompletedTasks()
+	void Drain()
 	{
-		m_tasks.erase(std::remove_if(m_tasks.begin(), m_tasks.end(), [](std::future<int>& task)
+		while (true)
 		{
-			return std::future_status::ready == task.wait_for(std::chrono::seconds(0));
-		}),
-			m_tasks.end());
-	}
-
-	int AsyncExecute()
-	{
-		_TyDataContainer data;
-		{
-			std::unique_lock<std::shared_mutex> lock(m_data_mutex);
-			data.swap(m_cache);
+			_TyDataContainer data;
+			{
+				std::lock_guard<std::mutex> lock(m_tasks_mutex);
+				if (m_cache.empty())
+				{
+					m_scheduled = false;
+					return;
+				}
+				data.swap(m_cache);
+			}
+			for (const auto& item : data)
+			{
+				ExecuteA(item);
+			}
 		}
-
-		return Execute(std::move(data));
 	}
 
 	int Execute(_Ty&& data)
@@ -115,11 +115,9 @@ private:
 		int ret = 1;
 		if constexpr (IsContainer<_Ty>)
 		{
-			std::shared_lock<std::shared_mutex> lock(m_handler_mutex);
-			std::size_t sz = data.size();
-			for (std::size_t i = 0; i < sz; ++i)
+			for (const auto& item : data)
 			{
-				if (0 == ExecuteA(data.at(i)))
+				if (0 == ExecuteA(item))
 				{
 					ret = 0;
 				}
@@ -134,12 +132,30 @@ private:
 
 	int ExecuteA(const _TyData& data)
 	{
-		std::size_t sz = m_handler.size();
+		std::shared_lock<std::shared_mutex> lock(m_handler_mutex);
 		int ret = 1;
-		for (std::size_t i = 0; i < sz; ++i)
+		for (const auto& fun : m_handler)
 		{
-			const _TyHandler& fun = m_handler.at(i);
-			if ((nullptr == fun) || !fun(data))
+			if (nullptr == fun)
+			{
+				ret = 0;
+				continue;
+			}
+			if constexpr (bAsyn)
+			{
+				try
+				{
+					if (!fun(data))
+					{
+						ret = 0;
+					}
+				}
+				catch (...)
+				{
+					ret = 0;
+				}
+			}
+			else if (!fun(data))
 			{
 				ret = 0;
 			}
@@ -148,14 +164,14 @@ private:
 	}
 
 private:
-	std::shared_mutex m_data_mutex;
 	_TyDataContainer m_cache;
 
 	std::shared_mutex m_handler_mutex;
 	std::vector<_TyHandler> m_handler;
 
 	std::mutex m_tasks_mutex;
-	std::vector<std::future<int>> m_tasks;
+	std::shared_future<void> m_task;
+	bool m_scheduled{ false };
 	bool m_stopping{ false };
 };
 

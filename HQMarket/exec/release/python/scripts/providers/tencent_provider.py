@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
@@ -165,7 +166,7 @@ class TencentProvider:
             batch = instruments[offset:offset + _TENCENT_BATCH_SIZE]
             codes = [self._tencent_code(item) for item in batch]
             request = Request(
-                "https://qt.gtimg.cn/q=" + ",".join(codes),
+                "https://qt.gtimg.cn/q=" + ",".join(quote(code, safe="") for code in codes),
                 headers={"Referer": "https://gu.qq.com/", "User-Agent": "Mozilla/5.0"},
             )
             with urlopen(request, timeout=3, context=self._tencent_tls) as response:

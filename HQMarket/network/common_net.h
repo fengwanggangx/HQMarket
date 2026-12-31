@@ -1,5 +1,6 @@
 #ifndef __COMMON_NET_H__
 #define __COMMON_NET_H__
+#include <cstdint>
 #include <event2/util.h>
 #include <netinet/in.h>
 #include <string>
@@ -9,7 +10,7 @@ class CRequest;
 
 namespace net
 {
-	using _TyConnectionId = evutil_socket_t;
+	using _TyConnectionId = std::int64_t;
 	enum class em_event
 	{
 		unknown = 0,

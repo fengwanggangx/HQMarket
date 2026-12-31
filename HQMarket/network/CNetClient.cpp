@@ -85,9 +85,10 @@ namespace net
 		// 释放bufferevent资源
 		if (nullptr != pEvent)
 		{
-			_TyConnectionID fd = bufferevent_getfd(pEvent);
-			CNetPool::InstancePtr()->CloseAConnection(fd);
-			bufferevent_free(pEvent);
+			if (0 > CNetPool::InstancePtr()->CloseAConnection(pEvent))
+			{
+				bufferevent_free(pEvent);
+			}
 			pEvent = nullptr;
 		}
 	}
