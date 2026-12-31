@@ -174,6 +174,12 @@ namespace market
 	// 一个时间周期内的K线数据。
 	struct CBar
 	{
+		// Minute feeds and the recorder use the closing stamp as their lookup key.
+		std::int64_t IntervalBegin() const
+		{
+			return (Channel::bar_1m == m_channel) && ("cn-none-minute-v1" == m_basis_version) ? m_begin_time - 60000 : m_begin_time;
+		}
+
 		std::int64_t m_end_time{ 0 };
 		bool m_completed{ false };
 		std::uint64_t m_data_version{ 0 };

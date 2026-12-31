@@ -257,7 +257,7 @@ std::optional<CHQRecorder::CMarketSnapshot> CHQRecorder::LoadMarketSnapshot(bool
 	return snapshot;
 }
 
-bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
+bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars, const std::set<std::int64_t>& replacements)
 {
 	std::unique_lock<std::shared_mutex> lck(m_db_mutex);
 	if (!m_open || (nullptr == m_db))
@@ -268,6 +268,18 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 	if (!m_db->BeginTransaction())
 	{
 		return false;
+	}
+	for (std::int64_t day : replacements)
+	{
+		std::int64_t start = day * 86400000 - 28800000;
+		if (bars.empty() || !Exec("DELETE FROM hq_bar WHERE symbol=" + Quote(bars.front().m_security.m_code) +
+								  " AND exchange=" + std::to_string(static_cast<int>(bars.front().m_security.m_market)) +
+								  " AND channel=" + std::to_string(static_cast<int>(market::Channel::bar_1m)) +
+								  " AND adjustment IN ('','none') AND begin_time BETWEEN " + std::to_string(start) + " AND " + std::to_string(start + 86399999)))
+		{
+			m_db->RollBackTransaction();
+			return false;
+		}
 	}
 	bool bOk = true;
 	for (const market::CBar& bar : bars)
@@ -283,8 +295,8 @@ bool CHQRecorder::UpsertBars(const std::vector<market::CBar>& bars)
 						  Quote(std::to_string(bar.m_data_version)) + "," + Quote(bar.m_basis_version) + "," + std::to_string(bar.m_hasTurnover) +
 						  ") ON CONFLICT(symbol,exchange,channel,begin_time,adjustment) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,has_turnover=MAX(hq_bar.has_turnover,excluded.has_turnover),turnover=" +
 						  (bar.m_hasTurnover ? "excluded.turnover" : "hq_bar.turnover") + ",price_scale=excluded.price_scale,source=excluded.source,end_time=excluded.end_time,completed=excluded.completed,data_version=excluded.data_version,basis_version=excluded.basis_version"
-																						  " WHERE hq_bar.completed=0 OR hq_bar.end_time<=hq_bar.begin_time OR hq_bar.data_version='0'"
-																						  " OR (excluded.completed=1 AND excluded.end_time>excluded.begin_time AND excluded.data_version<>'0'"
+																						  " WHERE hq_bar.completed=0 OR (hq_bar.end_time<=hq_bar.begin_time AND hq_bar.basis_version<>'cn-none-minute-v1') OR hq_bar.data_version='0'"
+																						  " OR (excluded.completed=1 AND (excluded.end_time>excluded.begin_time OR excluded.basis_version='cn-none-minute-v1') AND excluded.data_version<>'0'"
 																						  " AND (length(excluded.data_version)>length(hq_bar.data_version) OR"
 																						  " (length(excluded.data_version)=length(hq_bar.data_version) AND excluded.data_version>=hq_bar.data_version)))";
 		if (!Exec(sql))

@@ -185,6 +185,11 @@ namespace provider
 			bar.m_close_price = bar.m_high_price = 12000;
 			bar.m_volume = 1234;
 			bar.m_source = "tencent";
+			if (market::Channel::bar_1m == channel)
+			{
+				bar.m_begin_time += 5460000;
+				return { bar };
+			}
 			auto next = bar;
 			next.m_begin_time += 3 * 86400000;
 			return { bar, next };

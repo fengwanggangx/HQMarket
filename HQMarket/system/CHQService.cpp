@@ -163,7 +163,7 @@ namespace
 		value->mutable_security()->set_symbol(bar.m_security.m_code);
 		value->mutable_security()->set_exchange(ToWire(bar.m_security.m_market));
 		value->set_channel(static_cast<wire::Channel>(static_cast<int>(bar.m_channel)));
-		value->set_begin_time_ms(bar.m_begin_time);
+		value->set_begin_time_ms(bar.IntervalBegin());
 		value->set_end_time_ms(bar.m_end_time);
 		value->set_completed(bar.m_completed);
 		value->set_data_version(bar.m_data_version);
@@ -905,7 +905,7 @@ void CHQService::PollBars(std::stop_token stop)
 
 void CHQService::PublishBar(const market::CBar& bar, std::uint64_t generation)
 {
-	if (bar.m_completed && (bar.m_end_time <= bar.m_begin_time || bar.m_end_time > NowMilliseconds() || 0 == bar.m_data_version || bar.m_basis_version.empty() || "none" != bar.m_adjustment))
+	if (bar.m_completed && (bar.m_end_time <= bar.IntervalBegin() || bar.m_end_time > NowMilliseconds() || 0 == bar.m_data_version || bar.m_basis_version.empty() || "none" != bar.m_adjustment))
 	{
 		return;
 	}
@@ -1379,7 +1379,7 @@ std::string CHQService::BarsJson(const std::string& strSecurity, const std::stri
 			out << ',';
 		}
 		bFirst = false;
-		out << "{\"begin_time_ms\":" << bar.m_begin_time << ",\"open\":" << bar.m_open_price
+		out << "{\"begin_time_ms\":" << bar.IntervalBegin() << ",\"open\":" << bar.m_open_price
 			<< ",\"high\":" << bar.m_high_price << ",\"low\":" << bar.m_low_price << ",\"close\":" << bar.m_close_price
 			<< ",\"source\":\"" << bar.m_source << "\",\"turnover\":" << (bar.m_hasTurnover ? std::to_string(bar.m_turnover) : "null")
 			<< ",\"volume\":" << bar.m_volume << ",\"price_scale\":" << bar.m_price_scale

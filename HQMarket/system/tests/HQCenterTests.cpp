@@ -385,6 +385,25 @@ public:
 			Check(second.size() == 2 && second[0].m_completed && second[0].m_end_time == 1767942000000 &&
 					  second[0].m_data_version == 1 && !second[0].m_basis_version.empty() && !second[1].m_completed,
 				"Friday close confirmed by matching refresh and Monday trade only");
+			sample.m_security = { "600999", market::Exchange::sse };
+			sample.m_channel = market::Channel::bar_1m;
+			sample.m_source = "separate-auction";
+			sample.m_begin_time += 5400000;
+			{
+				CHQRecorder seed;
+				Check(seed.Open(root / "data" / "test.sqlite") && seed.UpsertBars({ sample }), "seed separate auction");
+			}
+			auto minutes = [&]()
+			{
+				return service.m_engine.QueryBars(sample.m_security, sample.m_channel, sample.m_begin_time, sample.m_begin_time + 60000, nullptr);
+			};
+			auto pending = minutes();
+			Check((1 == pending.size()) && !pending.front().m_completed && ("tencent" == pending.front().m_source), "do not combine auctions across sources");
+			auto confirmed = minutes();
+			Check((1 == confirmed.size()) && confirmed.front().m_completed && (sample.m_begin_time == confirmed.front().IntervalBegin()) &&
+					  (sample.m_begin_time + 60000 == confirmed.front().m_end_time),
+				"second identical minute confirms the interval");
+			Check(1 == minutes().size(), "replacement survives cache read");
 		}
 		market::CChannelInfo quoteSubscription{ { "600519", market::Exchange::sse }, market::Channel::quote };
 

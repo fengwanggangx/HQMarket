@@ -517,6 +517,27 @@ namespace provider
 	{
 		std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 		std::size_t validCount = 0;
+		std::unordered_map<std::string, market::CQuoteSnapshot> fallback;
+		auto publish = [this](market::CQuoteSnapshot& snapshot)
+		{
+			market::CQuote& quote = snapshot.m_quote;
+			market::CDepth& depth = snapshot.m_depth;
+			_TyQuoteHandler quoteHandler;
+			_TyDepthHandler depthHandler;
+			{
+				std::lock_guard<std::mutex> lck(m_state_mutex);
+				quoteHandler = m_quote_handler;
+				depthHandler = m_depth_handler;
+			}
+			if (nullptr != quoteHandler)
+			{
+				quoteHandler(std::move(quote));
+			}
+			if (nullptr != depthHandler)
+			{
+				depthHandler(std::move(depth));
+			}
+		};
 		std::unordered_map<market::Exchange, std::vector<market::CSecurity>> pending;
 		for (const auto& security : securities)
 		{
@@ -545,6 +566,19 @@ namespace provider
 				{
 					continue;
 				}
+				if ((nullptr == scan) && ((market::Exchange::sse == quote.m_security.m_market) || (market::Exchange::szse == quote.m_security.m_market)))
+				{
+					std::int64_t now = NowMs();
+					std::string key = quote.m_security.String();
+					if (quote.m_stale || (now - 5000 > quote.m_exchange_time) || (now + 1000 < quote.m_exchange_time))
+					{
+						quote.m_stale = true;
+						depth.m_stale = true;
+						fallback.try_emplace(key, std::move(snapshot));
+						continue;
+					}
+					fallback.erase(key);
+				}
 				received.emplace(quote.m_security.m_code);
 				++validCount;
 				if (nullptr != scan)
@@ -565,27 +599,18 @@ namespace provider
 					}
 					m_last_refresh.insert_or_assign(std::move(key), refreshed);
 				}
-				_TyQuoteHandler quoteHandler;
-				_TyDepthHandler depthHandler;
-				{
-					std::lock_guard<std::mutex> lck(m_state_mutex);
-					quoteHandler = m_quote_handler;
-					depthHandler = m_depth_handler;
-				}
-				if (nullptr != quoteHandler)
-				{
-					quoteHandler(std::move(quote));
-				}
-				if (nullptr != depthHandler)
-				{
-					depthHandler(std::move(depth));
-				}
+				publish(snapshot);
 			}
-			Finish(route, received.empty() ? market::HQResult::NetworkError : market::HQResult::Success);
+			Finish(route, (received.empty() && ((nullptr != scan) || snapshots.empty())) ? market::HQResult::NetworkError : market::HQResult::Success);
 			std::erase_if(missing, [&received](const market::CSecurity& security)
 			{
 				return received.contains(security.m_code);
 			});
+		}
+		for (auto& entry : fallback)
+		{
+			publish(entry.second);
+			++validCount;
 		}
 		if (nullptr == scan)
 		{

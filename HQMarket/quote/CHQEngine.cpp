@@ -21,6 +21,43 @@
 
 namespace
 {
+	void ConfirmMinutes(const datetime::TradingCalendar& calendar, const std::vector<market::CBar>& stored,
+		std::vector<market::CBar>& fresh, std::int64_t fetchedAt)
+	{
+		for (auto& bar : fresh)
+		{
+			std::int64_t stamp = bar.m_begin_time;
+			std::int64_t minute = (stamp / 60000 + 480) % 1440;
+			if ((0 >= stamp) || (0 != stamp % 60000) || (stamp > fetchedAt) || bar.m_completed || (0 != bar.m_data_version) ||
+				!bar.m_basis_version.empty() || bar.m_source.empty() || ("none" != bar.m_adjustment) || (0 >= bar.m_volume) ||
+				(0 >= bar.m_low_price) || (bar.m_low_price > std::min(bar.m_open_price, bar.m_close_price)) ||
+				(bar.m_high_price < std::max(bar.m_open_price, bar.m_close_price)) ||
+				!(((570 < minute) && (690 >= minute)) || ((780 < minute) && (900 >= minute))))
+			{
+				continue;
+			}
+			std::chrono::sys_days day{ std::chrono::days{ market::MarketDateIndex(stamp) } };
+			if (!calendar.IsTradingDay(day, datetime::Market::Mainland))
+			{
+				continue;
+			}
+			// The first post-close read only establishes a candidate. A second read must agree.
+			bar.m_basis_version = "cn-none-minute-v1";
+			bar.m_end_time = stamp;
+			const auto saved = std::ranges::lower_bound(stored, stamp, {}, &market::CBar::m_begin_time);
+			if ((stored.end() != saved) && (stamp == saved->m_begin_time) && (stamp == saved->m_end_time) &&
+				(bar.m_basis_version == saved->m_basis_version) && (bar.m_source == saved->m_source) &&
+				(bar.m_adjustment == saved->m_adjustment) && (bar.m_price_scale == saved->m_price_scale) &&
+				(bar.m_volume == saved->m_volume) && (bar.m_open_price == saved->m_open_price) &&
+				(bar.m_close_price == saved->m_close_price) && (bar.m_low_price == saved->m_low_price) &&
+				(bar.m_high_price == saved->m_high_price))
+			{
+				bar.m_completed = true;
+				bar.m_data_version = 1;
+			}
+		}
+	}
+
 	// Provider daily timestamps encode the market date as UTC midnight.
 	void ConfirmHistory(const datetime::TradingCalendar& calendar, const std::vector<market::CBar>& stored,
 		std::vector<market::CBar>& fresh, const market::CQuote* snapshot)
@@ -1140,14 +1177,72 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 		return m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
 	}
 	std::lock_guard<std::mutex> fetchLock(m_history_locks[std::hash<std::string>{}(security.String()) % m_history_locks.size()]);
-	std::vector<market::CBar> bars = m_recorder.QueryBars(security, channel, nBeginTime, nEndTime);
+	bool minutes = market::Channel::bar_1m == channel;
+	std::int64_t first = minutes ? std::max<std::int64_t>(0, market::MarketDateIndex(nBeginTime) * 86400000 - 28800000) : nBeginTime;
+	std::int64_t last = minutes ? market::MarketDateIndex(nEndTime) * 86400000 + 57599999 : nEndTime;
+	std::vector<market::CBar> bars = m_recorder.QueryBars(security, channel, first, last);
+	auto trim = [&]()
+	{
+		std::erase_if(bars, [&](const market::CBar& bar)
+		{
+			return (bar.m_begin_time < nBeginTime) || (bar.m_begin_time > nEndTime);
+		});
+	};
 	if (isFresh())
 	{
+		trim();
 		return bars;
 	}
 	std::optional<market::CQuote> quote = QueryDisplayQuote(security);
 	std::int64_t tradedAt = quote && 0 < quote->m_volume ? quote->m_exchange_time : 0;
-	std::vector<market::CBar> providerBars = m_providers.QueryBars(security, channel, nBeginTime, nEndTime, queryStatus, tradedAt);
+	std::int64_t fetchedAt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	std::vector<market::CBar> providerBars = m_providers.QueryBars(security, channel, first, nEndTime, queryStatus, tradedAt);
+	std::set<std::int64_t> replacements;
+	if (minutes && !providerBars.empty())
+	{
+		// A feed may fold the auction into 09:31. Replace a whole session atomically or keep its existing feed.
+		std::set<std::int64_t> incomplete;
+		for (const auto& saved : bars)
+		{
+			std::int64_t day = market::MarketDateIndex(saved.m_begin_time);
+			auto date = [](const market::CBar& bar)
+			{
+				return market::MarketDateIndex(bar.m_begin_time);
+			};
+			const auto range = std::ranges::equal_range(providerBars, day, {}, date);
+			if (range.empty() || (range.front().m_source == saved.m_source))
+			{
+				continue;
+			}
+			replacements.emplace(day);
+			std::int64_t auction = day * 86400000 + 5400000;
+			if ((range.back().m_begin_time < saved.m_begin_time) ||
+				(range.front().m_begin_time > std::max(saved.m_begin_time, auction + 60000)))
+			{
+				incomplete.emplace(day);
+			}
+		}
+		for (std::int64_t day : incomplete)
+		{
+			replacements.erase(day);
+		}
+		std::erase_if(providerBars, [&](const market::CBar& bar)
+		{
+			return incomplete.contains(market::MarketDateIndex(bar.m_begin_time));
+		});
+		std::erase_if(bars, [&](const market::CBar& bar)
+		{
+			return replacements.contains(market::MarketDateIndex(bar.m_begin_time));
+		});
+		if ((market::Exchange::sse == security.m_market) || (market::Exchange::szse == security.m_market))
+		{
+			datetime::TradingCalendar calendar;
+			if (calendar.Load(m_market_root / "ini" / "system.ini"))
+			{
+				ConfirmMinutes(calendar, bars, providerBars, fetchedAt);
+			}
+		}
+	}
 	if (!providerBars.empty())
 	{
 		if (channel == market::Channel::bar_1d &&
@@ -1186,8 +1281,8 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			if (mergedBars.end() != mIter)
 			{
 				const auto& saved = mIter->second;
-				if (saved.m_completed && saved.m_end_time > saved.m_begin_time && saved.m_data_version &&
-					(!bar.m_completed || bar.m_end_time <= bar.m_begin_time || bar.m_data_version < saved.m_data_version))
+				if (saved.m_completed && saved.m_end_time > saved.IntervalBegin() && saved.m_data_version &&
+					(!bar.m_completed || bar.m_end_time <= bar.IntervalBegin() || bar.m_data_version < saved.m_data_version))
 				{
 					continue;
 				}
@@ -1199,14 +1294,16 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			}
 			mergedBars.insert_or_assign(bar.m_begin_time, bar);
 		}
-		if (!m_recorder.UpsertBars(providerBars))
+		if (!m_recorder.UpsertBars(providerBars, replacements))
 		{
 			CLogger::Write(Level::Error, "history", "Failed to persist bars for ", security.String());
 		}
 		// A second independent fetch is needed to confirm prior mainland sessions.
-		else if (market::Channel::bar_1d != channel || 1 == providerBars.size() ||
-				 (market::Exchange::sse != security.m_market && market::Exchange::szse != security.m_market) ||
-				 std::all_of(providerBars.begin(), providerBars.end() - 1, [](const market::CBar& bar)
+		else if (minutes ? std::ranges::none_of(providerBars, [](const market::CBar& bar)
+		{
+			return !bar.m_completed && ("cn-none-minute-v1" == bar.m_basis_version);
+		})
+						 : market::Channel::bar_1d != channel || 1 == providerBars.size() || (market::Exchange::sse != security.m_market && market::Exchange::szse != security.m_market) || std::all_of(providerBars.begin(), providerBars.end() - 1, [](const market::CBar& bar)
 		{
 			return bar.m_completed;
 		}))
@@ -1229,6 +1326,7 @@ std::vector<market::CBar> CHQEngine::QueryBars(const market::CSecurity& security
 			bars.emplace_back(value.second);
 		}
 	}
+	trim();
 	return bars;
 }
 

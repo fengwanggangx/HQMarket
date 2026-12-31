@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -33,7 +34,7 @@ public:
 	~CHQRecorder();
 	bool Open(const std::filesystem::path& path);
 	void Close();
-	bool UpsertBars(const std::vector<market::CBar>& bars);
+	bool UpsertBars(const std::vector<market::CBar>& bars, const std::set<std::int64_t>& replacements = {});
 	std::vector<market::CBar> QueryBars(const market::CSecurity& security, market::Channel channel, std::int64_t nBeginTime, std::int64_t nEndTime);
 	bool IsOpen() const;
 	_TyScreenHistory QueryScreenHistory(int days, std::int64_t sessionStart);
